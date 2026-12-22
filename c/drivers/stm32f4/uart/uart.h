@@ -19,6 +19,10 @@
 #include "ringbuf/ringbuf.h"
 #include "stm32f4xx.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** @addtogroup uart_stm32
  *  @{
  */
@@ -88,5 +92,9 @@ size_t uart_tx_pending(const uart_t *u);
 void uart_irq_handler(uart_t *u);
 
 /** @} */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* UART_H */

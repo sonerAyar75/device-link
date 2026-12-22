@@ -102,8 +102,7 @@ public sealed class ProtocolClient : IDeviceConnection
                 // the board may still be in its bootloader after an auto-reset: ask again
             }
         }
-        if (info.ProtocolMajor != Wire.VersionMajor)
-            throw new NotSupportedException($"Device speaks protocol {info.ProtocolMajor}.{info.ProtocolMinor}; this client implements {Wire.VersionMajor}.x.");
+        DeviceIdentification.CheckProtocol(info);
         return info;
     }
 

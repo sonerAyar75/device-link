@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(DeviceLink VERSION 1.0.0 LANGUAGES C)
+project(DeviceLink VERSION 1.1.0 LANGUAGES C)
 
 # A project that adds this folder with add_subdirectory links device_link_comm and the adapters it needs.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -45,5 +45,19 @@ if(DEVICE_LINK_BUILD_TESTS)
             target_compile_options(test_${name} PRIVATE /utf-8)
         endif()
         add_test(NAME ${name} COMMAND test_${name})
+    endforeach()
+
+    # The UART adapter with each driver header, used from C++ as a firmware project does; the driver itself is a fake.
+    enable_language(CXX)
+    foreach(chip stm32f4 avr)
+        add_executable(test_uart_${chip} c/tests/test_comm_uart.cpp c/tests/fake_uart.c c/adapters/comm_uart/comm_uart.c)
+        target_include_directories(test_uart_${chip} PRIVATE
+            c/tests c/tests/fake_chip c/adapters/comm_uart c/drivers/${chip}/uart c/drivers/avr/tick)
+        target_link_libraries(test_uart_${chip} PRIVATE device_link_comm device_link_ringbuf)
+        target_compile_features(test_uart_${chip} PRIVATE cxx_std_17)
+        if(MSVC)
+            target_compile_options(test_uart_${chip} PRIVATE /utf-8)
+        endif()
+        add_test(NAME uart_${chip} COMMAND test_uart_${chip})
     endforeach()
 endif()

@@ -11,6 +11,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** @addtogroup tick_avr
  *  @{
  */
@@ -25,5 +29,9 @@ void tick_init(void);
 uint32_t tick_millis(void);
 
 /** @} */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* TICK_H */

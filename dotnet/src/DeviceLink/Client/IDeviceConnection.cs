@@ -21,7 +21,7 @@ public interface IDeviceConnection : IDeviceClient, IDisposable
     /// <summary>Opens the transport and pings the device.</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The device info.</returns>
-    /// <exception cref="NotSupportedException">The device speaks another protocol major version.</exception>
+    /// <exception cref="DeviceMismatchException">The device speaks another protocol major version.</exception>
     /// <exception cref="TimeoutException">The device did not answer.</exception>
     Task<DeviceInfo> ConnectAsync(CancellationToken ct = default);
 }

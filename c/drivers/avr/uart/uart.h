@@ -2,7 +2,7 @@
  * @file uart.h
  * @brief Interrupt-driven USART0 driver for the ATmega328P and ATmega2560. Knows nothing about any protocol.
  *
- * Same API as platform/stm32f4/drivers/uart, so the comm_uart adapter works unchanged on both MCUs.
+ * Same API as c/drivers/stm32f4/uart, so the comm_uart adapter works unchanged on both MCUs.
  * Bytes received by the RX interrupt go into an RX ring buffer; uart_write() puts bytes into a TX ring buffer that
  * the UDRE (data register empty) interrupt drains.
  *
@@ -21,6 +21,10 @@
 #include <stdint.h>
 
 #include "ringbuf/ringbuf.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /** @addtogroup uart_avr
  *  @{
@@ -97,5 +101,9 @@ void uart_rx_isr(uart_t *u);
 void uart_udre_isr(uart_t *u);
 
 /** @} */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* UART_H */
