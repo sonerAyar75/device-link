@@ -1,0 +1,216 @@
+using System.Buffers.Binary;
+using System.Text;
+using DeviceLink.Protocol;
+using DeviceLink.Transport;
+
+namespace DeviceLink.Client;
+
+/// <summary>Client timing.</summary>
+/// <param name="ReplyTimeout">How long to wait for each attempt.</param>
+/// <param name="Retries">Extra attempts after the first (the same frame, byte for byte).</param>
+/// <param name="ConnectWindow">
+/// How long <see cref="ProtocolClient.ConnectAsync"/> keeps pinging a silent device. An Arduino Uno resets when
+/// the port opens and its bootloader is silent for about a second; zero = a single PING.
+/// </param>
+public sealed record class ProtocolClientOptions(TimeSpan ReplyTimeout, int Retries, TimeSpan ConnectWindow = default)
+{
+    /// <summary>200 ms, 3 retries (protocol §4.4); connecting waits up to 3 s for a resetting board.</summary>
+    public static ProtocolClientOptions Default { get; } = new(TimeSpan.FromMilliseconds(200), 3, TimeSpan.FromSeconds(3));
+}
+
+/// <summary>
+/// The host side of the protocol over an <see cref="IByteTransport"/>.
+/// <list type="bullet">
+/// <item>One request at a time: the device caches only its last reply, so a retransmission is answered
+/// correctly only if no other request came in between. Concurrent callers are queued.</item>
+/// <item>SEQ runs 1 … 255 and starts at a random value (protocol §4.7).</item>
+/// <item>A lost reply is recovered by resending the identical frame; the device does not execute it twice.</item>
+/// </list>
+/// </summary>
+public sealed class ProtocolClient : IDeviceConnection
+{
+    private readonly IByteTransport _transport;
+    private readonly ProtocolClientOptions _options;
+    private readonly FrameParser _parser = new();
+    private readonly object _parseLock = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private Pending? _pending;
+    private int _seq;
+    private int _strayFrames;
+    private volatile bool _disposed;
+
+    private sealed record class Pending(byte Seq, byte Cmd, TaskCompletionSource<Frame> Reply);
+
+    /// <summary>Creates the client.</summary>
+    /// <param name="transport">The byte pipe (not yet opened).</param>
+    /// <param name="options">Timing; null = <see cref="ProtocolClientOptions.Default"/>.</param>
+    /// <param name="initialSeq">First SEQ minus one; null = random.</param>
+    public ProtocolClient(IByteTransport transport, ProtocolClientOptions? options = null, int? initialSeq = null)
+    {
+        _transport = transport ?? throw new ArgumentNullException(nameof(transport));
+        _options = options ?? ProtocolClientOptions.Default;
+        _seq = initialSeq ?? Random.Shared.Next(1, 256);
+        _transport.BytesReceived += OnBytes;
+        _transport.Faulted += OnFaulted;
+    }
+
+    /// <inheritdoc/>
+    public event Action<DeviceEvent>? EventReceived;
+
+    /// <inheritdoc/>
+    public event Action? DeviceRestarted;
+
+    /// <inheritdoc/>
+    public event Action<TrafficDirection, Frame>? Traffic;
+
+    /// <inheritdoc/>
+    public event Action<Exception>? Faulted;
+
+    /// <inheritdoc/>
+    public DeviceInfo? Info { get; private set; }
+
+    /// <summary>Frames that matched no request (late replies, unknown codes).</summary>
+    public int StrayFrames => Volatile.Read(ref _strayFrames);
+
+    /// <summary>Frames dropped by the parser for a bad CRC.</summary>
+    public int CrcErrors { get { lock (_parseLock) return _parser.CrcErrors; } }
+
+    /// <summary>Frames dropped because LEN exceeded the limit (250 before PING, the device's max payload after).</summary>
+    public int TooLongFrames { get { lock (_parseLock) return _parser.TooLong; } }
+
+    /// <summary>Whether the transport is open.</summary>
+    public bool IsOpen => _transport.IsOpen;
+
+    /// <summary>Opens the transport.</summary>
+    public void Open() => _transport.Open();
+
+    /// <inheritdoc/>
+    public async Task<DeviceInfo> ConnectAsync(CancellationToken ct = default)
+    {
+        Open();
+        var deadline = DateTime.UtcNow + _options.ConnectWindow;
+        DeviceInfo info;
+        while (true)
+        {
+            try
+            {
+                info = await PingAsync(ct).ConfigureAwait(false);
+                break;
+            }
+            catch (TimeoutException) when (DateTime.UtcNow < deadline)
+            {
+                // the board may still be in its bootloader after an auto-reset: ask again
+            }
+        }
+        if (info.ProtocolMajor != Wire.VersionMajor)
+            throw new NotSupportedException($"Device speaks protocol {info.ProtocolMajor}.{info.ProtocolMinor}; this client implements {Wire.VersionMajor}.x.");
+        return info;
+    }
+
+    /// <inheritdoc/>
+    public async Task<byte[]> RequestAsync(byte command, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
+    {
+        if (command is 0 or > Codes.AppLast) throw new ArgumentOutOfRangeException(nameof(command), "Requests use codes 0x01 … 0x7F.");
+        var max = Info?.MaxPayload ?? Wire.MaxPayloadLimit;
+        if (payload.Length > max) throw new ArgumentException($"Payload of {payload.Length} bytes exceeds the device limit of {max}.", nameof(payload));
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var seq = NextSeq();
+            var frame = new Frame(seq, command, payload.ToArray());
+            var bytes = FrameCodec.Encode(frame);
+            var pending = new Pending(seq, command, new TaskCompletionSource<Frame>(TaskCreationOptions.RunContinuationsAsynchronously));
+            Volatile.Write(ref _pending, pending);
+            if (_disposed) throw Closed();                       // it was queued while the connection closed
+
+            for (var attempt = 0; attempt <= _options.Retries; attempt++)
+            {
+                // a device that hangs does not take the bytes either: the port would wait for ever
+                await _transport.WriteAsync(bytes, ct).WaitAsync(_options.ReplyTimeout, ct).ConfigureAwait(false);
+                Traffic?.Invoke(TrafficDirection.Sent, frame);
+                var done = await Task.WhenAny(pending.Reply.Task, Task.Delay(_options.ReplyTimeout, ct)).ConfigureAwait(false);
+                if (done != pending.Reply.Task)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    continue;                                   // resend the identical frame
+                }
+                var reply = await pending.Reply.Task.ConfigureAwait(false);
+                if (reply.Cmd == Codes.Nack) throw new DeviceNackException(command, reply.Payload[1]);
+                return reply.Payload[1..];
+            }
+            throw new TimeoutException($"No reply to 0x{command:X2} (SEQ {seq}) after {_options.Retries + 1} attempts.");
+        }
+        finally
+        {
+            Volatile.Write(ref _pending, null);
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<DeviceInfo> PingAsync(CancellationToken ct = default)
+    {
+        var d = await RequestAsync(Codes.Ping, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false);
+        if (d.Length < 9) throw new InvalidDataException("PING reply too short.");
+        var info = new DeviceInfo(d[0], d[1], d[2], d[3], d[4], BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(5)));
+        // from now on a false start marker in line noise can swallow at most the device's own frame size
+        lock (_parseLock) _parser.MaxPayload = Math.Min((int)info.MaxPayload, Wire.MaxPayloadLimit);
+        Info = info;
+        return info;
+    }
+
+    /// <inheritdoc/>
+    public async Task<string> GetNameAsync(CancellationToken ct = default) =>
+        Encoding.UTF8.GetString(await RequestAsync(Codes.GetName, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false));
+
+    /// <summary>1 … 255, never 0.</summary>
+    private byte NextSeq()
+    {
+        _seq = _seq % 255 + 1;
+        return (byte)_seq;
+    }
+
+    private void OnBytes(ReadOnlyMemory<byte> data)
+    {
+        var frames = new List<Frame>();
+        lock (_parseLock) _parser.Feed(data.Span, frames);
+        foreach (var f in frames) Dispatch(f);
+    }
+
+    private void Dispatch(Frame f)
+    {
+        Traffic?.Invoke(TrafficDirection.Received, f);
+        if (f.Seq == 0 && f.Cmd == Codes.Event && f.Payload.Length >= 1)
+        {
+            var e = new DeviceEvent(f.Payload[0], f.Payload[1..]);
+            if (e.Code == SystemEvents.Boot) DeviceRestarted?.Invoke();
+            EventReceived?.Invoke(e);
+            return;
+        }
+        var p = Volatile.Read(ref _pending);
+        var isReply = (f.Cmd == Codes.Ack && f.Payload.Length >= 1) || (f.Cmd == Codes.Nack && f.Payload.Length >= 2);
+        if (p is not null && isReply && f.Seq == p.Seq && f.Payload[0] == p.Cmd && p.Reply.TrySetResult(f)) return;
+        Interlocked.Increment(ref _strayFrames);                                        // e.g. a second copy of a reply after a retry
+    }
+
+    private void OnFaulted(Exception ex)
+    {
+        Volatile.Read(ref _pending)?.Reply.TrySetException(new IOException("Transport failed.", ex));
+        Faulted?.Invoke(ex);
+    }
+
+    private static IOException Closed() => new("The connection was closed.");
+
+    /// <summary>Closes the transport. Requests in progress or in the queue end with an <see cref="IOException"/>.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _transport.BytesReceived -= OnBytes;
+        _transport.Faulted -= OnFaulted;
+        _transport.Dispose();
+        Volatile.Read(ref _pending)?.Reply.TrySetException(Closed());
+        // _gate is not disposed: queued requests still pass through it to learn that the connection is closed
+    }
+}
