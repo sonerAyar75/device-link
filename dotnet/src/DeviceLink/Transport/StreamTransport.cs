@@ -4,6 +4,11 @@ namespace DeviceLink.Transport;
 /// <see cref="IByteTransport"/> over any <see cref="Stream"/>: a TCP <c>NetworkStream</c>, a named pipe, or a
 /// pseudo-terminal opened as a file (Linux/macOS). Reads on a dedicated thread.
 /// </summary>
+/// <example>
+/// <code>
+/// var transport = new StreamTransport(() =&gt; new TcpClient("192.168.1.20", 5000).GetStream());
+/// </code>
+/// </example>
 public sealed class StreamTransport : IByteTransport
 {
     private readonly Func<Stream> _open;

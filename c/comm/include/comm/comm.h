@@ -6,11 +6,21 @@
  * Threading: call comm_feed(), comm_poll() and comm_send_event() from ONE context (normally the main loop).
  * Interrupts should only move bytes into a ring buffer; the adapter drains it into comm_feed().
  *
+ * What happens to a valid frame:
+ * 1. The link counts as up, and the watchdog starts again.
+ * 2. The same SEQ and CRC as the request before: its reply was lost, so it is sent once more. No handler runs.
+ * 3. A system command (PING, GET_NAME) is answered here.
+ * 4. An application command goes to its handler. The result becomes an ACK with the reply data or a NACK.
+ *
+ * Nothing is allocated and nothing blocks. The time inside comm_feed() is that of the handlers; while one runs, the
+ * receive buffer of the driver has to hold what arrives. A handler that needs longer than the host waits (200 ms by
+ * default) should start the work, answer at once, and report the end with an event or on request.
+ *
  * Typical wiring (see the adapters in c/adapters/):
  * @code
  * static comm_t link;
  * static const comm_route_t routes[] = { { 0x10, on_move, &motor }, { 0x11, on_stop, &motor } };
- * static const comm_config_t cfg = { .name = "board-lab", .app_version_major = 0, .app_version_minor = 1,
+ * static const comm_config_t cfg = { .name = "motor", .app_version_major = 0, .app_version_minor = 1,
  *                                    .link_timeout_ms = 500, .on_link_change = on_link, .link_ctx = &motor };
  * comm_init(&link, &io, &cfg, routes, sizeof routes / sizeof routes[0]);
  * @endcode
@@ -36,7 +46,7 @@ extern "C" {
  *  @{
  */
 
-/** A request as a handler sees it. */
+/** A request as a handler sees it. Copy what is needed later: the memory is used again for the next frame. */
 typedef struct {
     uint8_t cmd;           /**< command code */
     uint8_t seq;           /**< sequence number, 1 … 255 */
@@ -110,7 +120,7 @@ typedef struct {
 } comm_t;
 
 /**
- * Initialises a link. Nothing is sent.
+ * Initialises a link. Nothing is sent; follow it with comm_announce_boot().
  * @param c         The link.
  * @param io        The transport; must outlive the link.
  * @param cfg       Identity and behaviour; must outlive the link.
@@ -136,7 +146,9 @@ void comm_feed(comm_t *c, const uint8_t *data, size_t len);
 void comm_poll(comm_t *c);
 
 /**
- * Sends an unsolicited EVENT (SEQ 0).
+ * Sends an unsolicited EVENT (SEQ 0). Events are not acknowledged and not repeated: one can get lost. Use them to save
+ * the host from asking, and let it ask for a state that must not be missed.
+ * May be called from inside a handler; the event then goes out before the reply.
  * @param c     The link.
  * @param code  Event code; COMM_EVT_APP_FIRST and above belong to the application.
  * @param data  Event data; may be NULL when @p len is 0.

@@ -9,13 +9,16 @@ namespace DeviceLink.Client;
 /// </summary>
 public interface IDeviceConnection : IDeviceClient, IDisposable
 {
-    /// <summary>Raised when the device reports a restart (EVENT BOOT).</summary>
+    /// <summary>
+    /// Raised when the device reports a restart (EVENT BOOT): everything it was told before is forgotten. Also comes
+    /// right after connecting to a board that resets when its port is opened.
+    /// </summary>
     event Action? DeviceRestarted;
 
     /// <summary>Every frame sent or received, for a traffic log (background thread).</summary>
     event Action<TrafficDirection, Frame>? Traffic;
 
-    /// <summary>Raised when the transport fails.</summary>
+    /// <summary>Raised when the transport fails. The session is over: dispose it and create a new one to connect again.</summary>
     event Action<Exception>? Faulted;
 
     /// <summary>Opens the transport and pings the device.</summary>

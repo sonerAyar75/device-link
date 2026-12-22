@@ -1,0 +1,41 @@
+# API reference and guides. Run from the root of the repository:
+#   cmake --build build --target docs        or        doxygen docs/doxygen/Doxyfile   (build/docs must exist)
+# Only settings that differ from the defaults are listed. See CONTRIBUTING.md.
+
+PROJECT_NAME           = device-link
+PROJECT_NUMBER         = 1.1.1
+PROJECT_BRIEF          = "The link between a small board and a PC"
+OUTPUT_DIRECTORY       = build/docs
+STRIP_FROM_PATH        = .
+INPUT                  = README.md CHANGELOG.md CONTRIBUTING.md docs c dotnet/src
+RECURSIVE              = YES
+FILE_PATTERNS          = *.c *.h *.cs *.md *.dox
+EXCLUDE_PATTERNS       = */bin/* */obj/* */tests/*
+USE_MDFILE_AS_MAINPAGE = README.md
+MARKDOWN_ID_STYLE      = GITHUB
+TOC_INCLUDE_HEADINGS   = 3
+
+JAVADOC_AUTOBRIEF      = YES
+EXTRACT_STATIC         = YES
+SORT_MEMBER_DOCS       = NO
+SOURCE_BROWSER         = YES
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+INCLUDE_PATH           = c/ringbuf/include c/comm/include
+PREDEFINED             = "ISR(vector)=void vector(void)"
+
+# A gap in the documentation is an error: the run fails and names every gap.
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_NO_PARAMDOC       = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+
+GENERATE_LATEX         = NO
+GENERATE_TREEVIEW      = YES
+HTML_COLORSTYLE        = AUTO_LIGHT
+HTML_DYNAMIC_SECTIONS  = YES
+HAVE_DOT               = NO

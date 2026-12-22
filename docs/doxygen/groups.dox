@@ -1,0 +1,113 @@
+/*
+ * The topics of the API reference. A header joins its topic with "@addtogroup <name> @{ … @}".
+ */
+
+/**
+ * @defgroup board Board side (C99)
+ * @brief Portable C without heap and without blocking calls; only the drivers know a chip.
+ *
+ * How the parts are wired together is described in docs/board.md.
+ *
+ * @defgroup pc PC side (.NET)
+ * @brief Client, transports and a simulated board: the namespaces below DeviceLink.
+ *
+ * Start with DeviceLink.Client.ProtocolClient; the guide is docs/pc.md.
+ */
+
+/**
+ * @defgroup comm Protocol
+ * @ingroup board
+ * @brief The protocol of docs/protocol.md: frames, requests, replies, events.
+ *
+ * The parts build on each other, from the bottom up: helpers, wire constants, frames, the engine. The engine reaches
+ * the outside world only through the transport port, which it defines itself (dependency inversion).
+ *
+ * @defgroup comm_engine Engine
+ * @ingroup comm
+ * @brief Routes requests to handlers, answers them, suppresses duplicates and watches the link.
+ *
+ * @defgroup comm_port Transport port
+ * @ingroup comm
+ * @brief The interface that a transport implements for the engine.
+ *
+ * @defgroup comm_frame Frames
+ * @ingroup comm
+ * @brief Encoder and byte-at-a-time parser.
+ *
+ * @defgroup comm_wire Wire constants and settings
+ * @ingroup comm
+ * @brief Codes that every implementation shares, and the compile-time sizes.
+ *
+ * @defgroup comm_util Helpers
+ * @ingroup comm
+ * @brief CRC and little-endian numbers.
+ */
+
+/**
+ * @defgroup ringbuf Ring buffer
+ * @ingroup board
+ * @brief Lock-free queue of bytes between an interrupt and the main loop.
+ *
+ * @code{.c}
+ * static uint8_t mem[256];
+ * static ringbuf_t rb;
+ * ringbuf_init(&rb, mem, sizeof mem);
+ *
+ * void isr(void) { ringbuf_put(&rb, read_data_register()); }     // the one producer
+ *
+ * uint8_t b;
+ * while (ringbuf_get(&rb, &b)) handle(b);                        // the one consumer
+ * @endcode
+ */
+
+/**
+ * @defgroup adapters Adapters
+ * @ingroup board
+ * @brief Each connects one kind of driver to the protocol; neither side knows the other.
+ *
+ * @defgroup comm_uart UART adapter
+ * @ingroup adapters
+ * @brief Fits both UART drivers, and any other one with the same functions.
+ *
+ * @defgroup comm_cdc USB serial port adapter
+ * @ingroup adapters
+ * @brief For a USB CDC device (virtual COM port), whatever the USB stack is.
+ */
+
+/**
+ * @defgroup drivers Drivers
+ * @ingroup board
+ * @brief The only code that touches registers. A project compiles the folder of its chip.
+ *
+ * @defgroup uart_stm32 UART driver, STM32F4
+ * @ingroup drivers
+ * @brief Interrupt-driven USART on ST's LL library. Same functions as the AVR driver, so the adapter fits both.
+ *
+ * @defgroup uart_avr UART driver, AVR
+ * @ingroup drivers
+ * @brief Interrupt-driven USART0 of the ATmega328P and ATmega2560. Same functions as the STM32F4 driver.
+ *
+ * @defgroup tick_avr Time base, AVR
+ * @ingroup drivers
+ * @brief A millisecond counter on Timer0, the counterpart of HAL_GetTick().
+ */
+
+/**
+ * @namespace DeviceLink
+ * @brief The PC side of the protocol.
+ *
+ * @namespace DeviceLink.Client
+ * @brief Talks to a board: requests with retries, events, and the check for the expected program.
+ *
+ * @namespace DeviceLink.Protocol
+ * @brief Frames, CRC and codes: the C# counterpart of comm_protocol.h, frame.h and crc16.h.
+ *
+ * @namespace DeviceLink.Transport
+ * @brief How bytes travel. Knows nothing about frames.
+ *
+ * @namespace DeviceLink.Serial
+ * @brief Serial ports: a package of its own, because it is the only part that needs System.IO.Ports.
+ *
+ * @namespace DeviceLink.Simulation
+ * @brief A board in C#, for tests and for working without hardware.
+ */

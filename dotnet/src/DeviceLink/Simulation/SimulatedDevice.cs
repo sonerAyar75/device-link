@@ -24,8 +24,17 @@ public sealed record class DeviceResult(byte Error, byte[] Data)
 /// <summary>
 /// The device side of the protocol in C# — the same rules as c/comm (system commands, routes, duplicate
 /// suppression, events). Runs on one end of an <see cref="InMemoryTransport"/> pair: for tests, and for working on
-/// the UI without the board. Fault injection lets tests lose or corrupt replies on purpose.
+/// the UI without the board. Fault injection lets tests lose replies on purpose.
 /// </summary>
+/// <example>
+/// <code>
+/// var (host, end) = InMemoryTransport.CreatePair();
+/// using var board = new SimulatedDevice(end, "motor", appMajor: 1, appMinor: 0, capabilities: 0)
+///     .Route(0x10, target =&gt; target.Length == 4 ? DeviceResult.Ok(target) : DeviceResult.Fail(ProtocolError.BadLength));
+/// board.Start();
+/// using var client = new ProtocolClient(host);
+/// </code>
+/// </example>
 public sealed class SimulatedDevice : IDisposable
 {
     private readonly IByteTransport _transport;

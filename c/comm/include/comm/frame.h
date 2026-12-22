@@ -1,6 +1,16 @@
 /**
  * @file frame.h
  * @brief Frame encoding and a byte-at-a-time parser. Knows nothing about commands or I/O.
+ *
+ * The engine (comm.h) uses both; on their own they serve a gateway, a logger or a host written in C.
+ *
+ * @code{.c}
+ * static frame_parser_t parser;
+ * frame_parser_reset(&parser);
+ *
+ * frame_t f;
+ * if (frame_parser_feed(&parser, byte, &f) == FRAME_OK) log_frame(f.seq, f.cmd, f.payload, f.len);
+ * @endcode
  */
 #ifndef COMM_FRAME_H
 #define COMM_FRAME_H

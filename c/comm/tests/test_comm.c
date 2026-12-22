@@ -155,7 +155,7 @@ static void ping_frame_reference_bytes(void)
     CHECK_MEM(buf, expect, sizeof expect);
 }
 
-/** The test vectors of docs/protocol.md §7; every implementation (C#, Python, …) must produce the same bytes. */
+/** The test vectors of docs/protocol.md §7; every implementation (C#, …) must produce the same bytes. */
 static void protocol_document_vectors(void)
 {
     static const struct { uint8_t seq, cmd, len; uint8_t payload[16]; uint8_t frame[24]; } v[] = {

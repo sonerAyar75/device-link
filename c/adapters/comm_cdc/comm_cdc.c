@@ -6,7 +6,13 @@
 
 #include <stddef.h>
 
-/** comm_io_t::write: queues one frame, or drops it while no host is connected. */
+/**
+ * comm_io_t::write: queues one frame, or drops it while no host is connected.
+ * @param ctx   The adapter.
+ * @param data  The frame.
+ * @param len   Its length.
+ * @return Whether it was queued.
+ */
 static bool io_write(void *ctx, const uint8_t *data, size_t len)
 {
     comm_cdc_t *a = ctx;
@@ -16,7 +22,11 @@ static bool io_write(void *ctx, const uint8_t *data, size_t len)
     return ringbuf_write(&a->tx, data, len) == len;
 }
 
-/** comm_io_t::millis: the time base given to comm_cdc_bind(). */
+/**
+ * comm_io_t::millis: the time base given to comm_cdc_bind().
+ * @param ctx  The adapter.
+ * @return Milliseconds; wraps.
+ */
 static uint32_t io_millis(void *ctx) { return ((comm_cdc_t *)ctx)->millis(); }
 
 bool comm_cdc_bind(comm_cdc_t *a, const cdc_port_t *port, comm_t *comm, uint32_t (*millis)(void))
@@ -43,7 +53,10 @@ void comm_cdc_on_receive(comm_cdc_t *a, const uint8_t *data, uint32_t len)
     if (n < len) a->rx_dropped += (uint32_t)(len - n);
 }
 
-/** Hands the next packet to the USB stack when the previous one has gone. */
+/**
+ * Hands the next packet to the USB stack when the previous one has gone.
+ * @param a  The adapter.
+ */
 static void transmit(comm_cdc_t *a)
 {
     if (!a->port.connected(a->port.ctx)) {

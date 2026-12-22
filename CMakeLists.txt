@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(DeviceLink VERSION 1.1.0 LANGUAGES C)
+project(DeviceLink VERSION 1.1.1 LANGUAGES C)
 
 # A project that adds this folder with add_subdirectory links device_link_comm and the adapters it needs.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -31,6 +31,18 @@ target_compile_definitions(device_link_comm PUBLIC COMM_MAX_PAYLOAD=${DEVICE_LIN
 device_link_library(device_link_cdc SOURCES c/adapters/comm_cdc/comm_cdc.c INCLUDE c/adapters/comm_cdc
     LINK device_link_comm device_link_ringbuf)
 # comm_uart and the drivers need the headers of a chip; a firmware project compiles them itself.
+
+if(own_build)
+    find_package(Doxygen QUIET)
+    if(DOXYGEN_FOUND)
+        add_custom_target(docs
+            COMMAND ${CMAKE_COMMAND} -E make_directory build/docs
+            COMMAND ${DOXYGEN_EXECUTABLE} docs/doxygen/Doxyfile
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            COMMENT "API reference: build/docs/html/index.html"
+            VERBATIM)
+    endif()
+endif()
 
 if(DEVICE_LINK_BUILD_TESTS)
     enable_testing()

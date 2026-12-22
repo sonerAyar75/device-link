@@ -5,6 +5,20 @@
  * The protocol library defines the port (comm_io_t); this adapter implements it with the UART driver and moves
  * received bytes from the driver's buffer into comm_feed(). Another transport (USB-CDC, RS-485) gets its own
  * adapter; comm and the driver stay untouched.
+ *
+ * The header "uart.h" is found through the include path: the folder of the chip decides which driver is used.
+ *
+ * @code{.c}
+ * static uart_t uart;
+ * static comm_t link;
+ * static comm_uart_t adapter;
+ *
+ * uart_init(&uart, USART2);                                  // STM32F4; on AVR: uart_init(&uart, 115200)
+ * comm_uart_bind(&adapter, &uart, &link, HAL_GetTick);       // first the adapter …
+ * comm_init(&link, &adapter.io, &config, routes, n_routes);  // … then the engine on top of it
+ * comm_announce_boot(&link);
+ * for (;;) comm_uart_poll(&adapter);
+ * @endcode
  */
 #ifndef COMM_UART_H
 #define COMM_UART_H

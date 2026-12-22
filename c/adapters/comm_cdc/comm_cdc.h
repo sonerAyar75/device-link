@@ -13,6 +13,26 @@
  *
  * Threading: comm_cdc_on_receive() runs in the USB interrupt (single producer of the rx ring); everything else runs in
  * the main loop.
+ *
+ * With ST's USB device library:
+ * @code{.c}
+ * extern USBD_HandleTypeDef hUsbDeviceFS;
+ * static bool usb_connected(void *ctx) { (void)ctx; return hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED; }
+ * static bool usb_busy(void *ctx)
+ * {
+ *     (void)ctx;
+ *     const USBD_CDC_HandleTypeDef *cdc = hUsbDeviceFS.pClassData;
+ *     return cdc != NULL && cdc->TxState != 0u;
+ * }
+ * static bool usb_send(void *ctx, const uint8_t *data, uint16_t len)
+ * {
+ *     (void)ctx;
+ *     return CDC_Transmit_FS((uint8_t *)data, len) == USBD_OK;
+ * }
+ * static const cdc_port_t port = { NULL, usb_connected, usb_busy, usb_send };
+ *
+ * // in CDC_Receive_FS():  comm_cdc_on_receive(&adapter, Buf, *Len);
+ * @endcode
  */
 #ifndef COMM_CDC_H
 #define COMM_CDC_H
@@ -37,7 +57,8 @@ extern "C" {
 
 /** Receive ring size in bytes (a power of two). */
 #define COMM_CDC_RX_SIZE 256u
-/** Transmit ring size in bytes (a power of two); a reply frame is at most 7 + COMM_MAX_PAYLOAD bytes. */
+/** Transmit ring size in bytes (a power of two). It must hold a whole frame of 7 + COMM_MAX_PAYLOAD bytes, which is why
+ *  this adapter allows a COMM_MAX_PAYLOAD of at most 249. */
 #define COMM_CDC_TX_SIZE 256u
 
 /** What the adapter needs from the USB stack (implemented by the board). */

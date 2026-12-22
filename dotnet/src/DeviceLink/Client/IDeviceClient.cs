@@ -16,7 +16,8 @@ public sealed record class DeviceInfo(byte ProtocolMajor, byte ProtocolMinor, by
     /// <returns>true if supported.</returns>
     public bool Supports(uint required) => (Capabilities & required) == required;
 
-    /// <inheritdoc/>
+    /// <summary>All fields as one line, for a log.</summary>
+    /// <returns>The text.</returns>
     public override string ToString() => $"protocol {ProtocolMajor}.{ProtocolMinor}, app {AppMajor}.{AppMinor}, max payload {MaxPayload}, capabilities 0x{Capabilities:X}";
 }
 
@@ -67,7 +68,7 @@ public sealed class DeviceNackException : Exception
 /// </summary>
 public interface IDeviceClient
 {
-    /// <summary>Raised for every device event (background thread).</summary>
+    /// <summary>Raised for every device event (background thread). Events are not repeated, so one can get lost.</summary>
     event Action<DeviceEvent>? EventReceived;
 
     /// <summary>Device info from the last <see cref="PingAsync"/>, or null.</summary>
@@ -79,7 +80,9 @@ public interface IDeviceClient
     /// <param name="ct">Cancellation.</param>
     /// <returns>Reply data.</returns>
     /// <exception cref="DeviceNackException">The device answered NACK.</exception>
-    /// <exception cref="TimeoutException">No answer after all retries.</exception>
+    /// <exception cref="TimeoutException">No answer after all retries. Whether the board ran the command is unknown.</exception>
+    /// <exception cref="ArgumentException">The payload is longer than the board accepts.</exception>
+    /// <exception cref="IOException">The transport failed or was closed.</exception>
     Task<byte[]> RequestAsync(byte command, ReadOnlyMemory<byte> payload, CancellationToken ct = default);
 
     /// <summary>PING: versions, limits and capabilities; also stored in <see cref="Info"/>.</summary>

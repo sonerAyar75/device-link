@@ -1,6 +1,6 @@
 /**
  * @file comm_protocol.h
- * @brief Wire-level constants shared by every implementation (C, C#, Python, …). See docs/protocol.md.
+ * @brief Wire-level constants shared by every implementation (C, C#, …). See docs/protocol.md.
  *
  * Frame: SOF1 SOF2 | LEN | SEQ | CMD | PAYLOAD[LEN] | CRC16 (little-endian)
  * CRC-16/CCITT-FALSE over LEN, SEQ, CMD and PAYLOAD.

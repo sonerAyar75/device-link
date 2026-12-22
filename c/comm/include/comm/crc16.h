@@ -1,6 +1,8 @@
 /**
  * @file crc16.h
  * @brief CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR. Check("123456789") = 0x29B1.
+ *
+ * Computed bit by bit: no table, so it costs little flash. A table would only pay off on links far faster than a UART.
  */
 #ifndef COMM_CRC16_H
 #define COMM_CRC16_H

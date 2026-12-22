@@ -1,6 +1,6 @@
 # Serial protocol, version 1.0
 
-This document is the **single source of truth** for the protocol. Every implementation, whether in C (`c/comm`), C#, Python or another language, follows these rules and must be able to produce all test vectors of section 7 byte for byte. The C library checks the vectors in its own tests (`protocol_document_vectors`).
+This document is the **single source of truth** for the protocol. Every implementation, whether in C (`c/comm`), C# (`dotnet/src/DeviceLink`) or another language, follows these rules and must be able to produce all test vectors of section 7 byte for byte. The C library checks the vectors in its own tests (`protocol_document_vectors`).
 
 Key words: **must** is mandatory, **recommended** is optional.
 
@@ -118,7 +118,7 @@ A system command that arrives with a payload is answered with NACK `BAD_LENGTH`.
 
 ## 7. Test vectors
 
-The tests of `c/comm`, the Python client and the C# client check these frames. Every implementation in another language must produce the same bytes from the same input, and must decode these bytes into the same fields.
+The tests of `c/comm` and of the C# client check these frames. Every implementation in another language must produce the same bytes from the same input, and must decode these bytes into the same fields.
 
 | Description | SEQ | CMD | Payload | Frame (hex) |
 |---|---|---|---|---|

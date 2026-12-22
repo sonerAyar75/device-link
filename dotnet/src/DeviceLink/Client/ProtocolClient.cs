@@ -6,7 +6,10 @@ using DeviceLink.Transport;
 namespace DeviceLink.Client;
 
 /// <summary>Client timing.</summary>
-/// <param name="ReplyTimeout">How long to wait for each attempt.</param>
+/// <param name="ReplyTimeout">
+/// How long to wait for each attempt. It must be longer than the slowest handler on the board: a retry in the meantime
+/// does no harm, but after the last one the request counts as failed although the board has run it.
+/// </param>
 /// <param name="Retries">Extra attempts after the first (the same frame, byte for byte).</param>
 /// <param name="ConnectWindow">
 /// How long <see cref="ProtocolClient.ConnectAsync"/> keeps pinging a silent device. An Arduino Uno resets when
@@ -27,6 +30,17 @@ public sealed record class ProtocolClientOptions(TimeSpan ReplyTimeout, int Retr
 /// <item>A lost reply is recovered by resending the identical frame; the device does not execute it twice.</item>
 /// </list>
 /// </summary>
+/// <remarks>
+/// All members may be called from any thread. The events come on the thread that received the bytes: return quickly,
+/// and never wait for a request inside a handler, because its reply arrives on that same thread.
+/// </remarks>
+/// <example>
+/// <code>
+/// using var board = new ProtocolClient(new SerialPortTransport("COM5"));
+/// await board.ConnectAsync(new DeviceProgram("motor", Major: 1));
+/// byte[] position = await board.RequestAsync(0x10, new byte[] { 0x2E, 0xFB, 0xFF, 0xFF });
+/// </code>
+/// </example>
 public sealed class ProtocolClient : IDeviceConnection
 {
     private readonly IByteTransport _transport;

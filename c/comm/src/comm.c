@@ -5,10 +5,20 @@
 
 /* ------------------------------------------------------------------ helpers */
 
-/** Current time from the port. */
+/**
+ * Current time from the port.
+ * @param c  The link.
+ * @return Milliseconds; wraps.
+ */
 static uint32_t now(const comm_t *c) { return c->io->millis(c->io->ctx); }
 
-/** Hands an encoded frame to the port; counts it when the port refuses. */
+/**
+ * Hands an encoded frame to the port; counts it when the port refuses.
+ * @param c      The link.
+ * @param frame  The encoded frame.
+ * @param n      Its length; 0 when it could not be encoded.
+ * @return Whether the port took it.
+ */
 static bool transmit(comm_t *c, const uint8_t *frame, size_t n)
 {
     if (n == 0u) return false;
@@ -19,7 +29,15 @@ static bool transmit(comm_t *c, const uint8_t *frame, size_t n)
     return true;
 }
 
-/** Encodes a reply, remembers it for retransmissions, and sends it. */
+/**
+ * Encodes a reply, remembers it for retransmissions, and sends it.
+ * @param c        The link.
+ * @param seq      SEQ of the request.
+ * @param req_crc  CRC of the request: together with SEQ it recognises a retransmission.
+ * @param rsp      COMM_RSP_ACK or COMM_RSP_NACK.
+ * @param payload  Payload of the reply, starting with the request's code.
+ * @param len      Its length.
+ */
 static void reply(comm_t *c, uint8_t seq, uint16_t req_crc, uint8_t rsp, const uint8_t *payload, uint8_t len)
 {
     const size_t n = frame_encode(seq, rsp, payload, len, c->last_reply, sizeof c->last_reply);
@@ -30,14 +48,24 @@ static void reply(comm_t *c, uint8_t seq, uint16_t req_crc, uint8_t rsp, const u
     transmit(c, c->last_reply, n);
 }
 
-/** Answers request @p f with an error code. */
+/**
+ * Answers a request with an error code.
+ * @param c    The link.
+ * @param f    The request.
+ * @param err  COMM_ERR_* or an error of the application.
+ */
 static void nack(comm_t *c, const frame_t *f, uint8_t err)
 {
     const uint8_t p[2] = { f->cmd, err };
     reply(c, f->seq, f->crc, COMM_RSP_NACK, p, 2u);
 }
 
-/** Routing-table entry for a command, or NULL. */
+/**
+ * Looks a command up in the routing table.
+ * @param c    The link.
+ * @param cmd  Command code.
+ * @return Its entry, or NULL.
+ */
 static const comm_route_t *find_route(const comm_t *c, uint8_t cmd)
 {
     for (size_t i = 0; i < c->n_routes; i++)
@@ -45,7 +73,11 @@ static const comm_route_t *find_route(const comm_t *c, uint8_t cmd)
     return NULL;
 }
 
-/** Changes the link state and tells the application, only when it really changes. */
+/**
+ * Changes the link state and tells the application, only when it really changes.
+ * @param c   The link.
+ * @param up  The new state.
+ */
 static void set_link(comm_t *c, bool up)
 {
     if (c->link_up == up) return;
@@ -55,7 +87,11 @@ static void set_link(comm_t *c, bool up)
 
 /* ------------------------------------------------------------------ request handling */
 
-/** Answers PING and GET_NAME; every other system command is unknown. */
+/**
+ * Answers PING and GET_NAME; every other system command is unknown.
+ * @param c  The link.
+ * @param f  The request.
+ */
 static void handle_system(comm_t *c, const frame_t *f)
 {
     uint8_t p[COMM_MAX_PAYLOAD];
@@ -81,7 +117,11 @@ static void handle_system(comm_t *c, const frame_t *f)
     }
 }
 
-/** Runs the handler of an application command and sends its ACK or NACK. */
+/**
+ * Runs the handler of an application command and sends its ACK or NACK.
+ * @param c  The link.
+ * @param f  The request.
+ */
 static void handle_app(comm_t *c, const frame_t *f)
 {
     const comm_route_t *r = find_route(c, f->cmd);
@@ -103,7 +143,11 @@ static void handle_app(comm_t *c, const frame_t *f)
     reply(c, f->seq, f->crc, COMM_RSP_ACK, p, (uint8_t)(1u + rep.len));
 }
 
-/** Decides what a valid frame is: not a request, a repeated request, a system or an application command. */
+/**
+ * Decides what a valid frame is: not a request, a repeated request, a system or an application command.
+ * @param c  The link.
+ * @param f  The frame.
+ */
 static void on_frame(comm_t *c, const frame_t *f)
 {
     c->stats.rx_frames++;

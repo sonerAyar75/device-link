@@ -1,67 +1,91 @@
 # device-link
 
-The protocol between a small board and a PC, and the parts around it, for use in several projects. Portable C99 for the board, .NET 8 for the PC. No project's own commands live here.
+A small, reliable link between a microcontroller board and a PC. The board side is portable C99, the PC side is .NET 8. The library moves requests, replies and events; what they mean is up to each project.
+
+- **Reliable:** every frame carries a CRC. A lost request or reply is sent again, and a repeated request never runs twice, so a motor does not move twice because a reply got lost.
+- **Small:** no heap, no blocking calls. The engine needs about 290 bytes of RAM with 64-byte payloads and runs on an ATmega2560 as well as on an STM32F4.
+- **Independent of the cable:** UART and USB serial port are included; another transport needs one small adapter and no change to the protocol.
+- **Safe to connect:** the PC checks the program, its version and its capabilities before the first command.
+- **Testable without hardware:** a simulated board in C#, and tests of the C code that run on a PC.
+
+## Contents
 
 ```
-docs/protocol.md            the protocol, with test vectors; both implementations check them
-c/comm                      frames, CRC, ACK/NACK, duplicate suppression, events, watchdog
-c/ringbuf                   lock-free ring buffer between an interrupt and the main loop
-c/adapters/comm_cdc         USB serial port ↔ comm; reaches the USB stack through a small port
-c/adapters/comm_uart        UART driver ↔ comm
-c/drivers                   interrupt-driven UART for STM32F4 and AVR, 1 ms tick for AVR
-dotnet/src/DeviceLink       codec, client with retries, transports, simulated device
+c/comm                        protocol engine: frames, CRC, ACK/NACK, duplicate suppression, events, watchdog
+c/ringbuf                     lock-free ring buffer between an interrupt and the main loop
+c/adapters/comm_uart          UART driver ↔ engine
+c/adapters/comm_cdc           USB serial port ↔ engine; reaches the USB stack through a small port
+c/drivers                     interrupt-driven UART for STM32F4 and AVR, 1 ms tick for AVR
+dotnet/src/DeviceLink         client with retries, frames, transports, simulated board
 dotnet/src/DeviceLink.Serial  serial ports
+docs                          protocol, architecture and guides
 ```
 
-## Using it
+| Document | For |
+|---|---|
+| [Board guide](docs/board.md) | Putting the link into a firmware |
+| [PC guide](docs/pc.md) | Using a board from a .NET program |
+| [Protocol](docs/protocol.md) | The bytes on the wire, with test vectors |
+| [Architecture](docs/architecture.md) | How the parts depend on each other, and how to add a transport |
+| [Changes](CHANGELOG.md) | What each version brought |
+| [Contributing](CONTRIBUTING.md) | Building, testing, documentation, releases |
 
-Add it as a submodule. The relative address works while the two repositories lie side by side, on a disk or on a server:
+## A first look
 
+A board that takes a position as command `0x10`:
+
+```c
+static uint8_t on_move(void *ctx, const comm_request_t *req, comm_reply_t *reply)
+{
+    (void)ctx;
+    if (req->len != 4u) return COMM_ERR_BAD_LENGTH;
+    comm_put_i32(reply->data, motor_move(comm_get_i32(req->data)));   /* reply: the accepted position */
+    reply->len = 4u;
+    return COMM_OK;
+}
+
+static const comm_route_t routes[] = { { 0x10, on_move, NULL } };
+static const comm_config_t config = { .name = "motor", .app_version_major = 1 };
 ```
-git -c protocol.file.allow=always submodule add ../device-link external/device-link
-```
 
-- **Board, CMake:** `set(DEVICE_LINK_MAX_PAYLOAD 192)`, `add_subdirectory(external/device-link)`, link `device_link_comm` and `device_link_cdc`. The UART parts need the headers of a chip, so the firmware project compiles them.
-- **Board, IDE project:** link the folders and add their include folders.
-- **PC:** reference `DeviceLink.csproj` and `DeviceLink.Serial.csproj`.
-
-All C headers can be included from C++ as they are.
-
-The codes of the commands mean something else to every program, so the PC makes sure of the right one before its first command:
+The PC that uses it:
 
 ```csharp
-static readonly DeviceProgram Lamp = new("lamp", Major: 2);
-
 using var board = new ProtocolClient(new SerialPortTransport("COM5"));
-await board.ConnectAsync(Lamp);     // DeviceMismatchException tells what does not fit
+await board.ConnectAsync(new DeviceProgram("motor", Major: 1));
+
+var target = new byte[4];
+BinaryPrimitives.WriteInt32LittleEndian(target, -1234);
+byte[] accepted = await board.RequestAsync(0x10, target);
 ```
 
-`IdentifyAsync` does the same on an open connection, for a program that waits for its board in its own way.
+The guides show the rest: wiring the engine to a UART or USB, events, errors and tests.
+
+## Adding it to a project
+
+As a git submodule. The relative address works while the two repositories lie side by side, on a server or on a disk:
+
+```
+git submodule add ../device-link external/device-link
+```
+
+Git refuses submodules from a folder on the disk unless it is told otherwise: `git -c protocol.file.allow=always submodule add …`.
+
+| Side | How |
+|---|---|
+| Board, CMake | `set(DEVICE_LINK_MAX_PAYLOAD 192)`, `add_subdirectory(external/device-link)`, link `device_link_comm` and `device_link_cdc` |
+| Board, IDE project | Link the folders, add their include folders, define `COMM_MAX_PAYLOAD` for the whole project |
+| PC | Reference `DeviceLink.csproj`, and `DeviceLink.Serial.csproj` for serial ports |
 
 A project stays on the version it has until it takes a newer one:
 
 ```
 cd external/device-link
-git -c protocol.file.allow=always fetch --tags
-git checkout v1.1.0
+git fetch --tags
+git checkout v1.1.1
 ```
 
 Then run the project's tests and commit the changed submodule.
-
-## Versions
-
-Tags are `vMAJOR.MINOR.PATCH`. MAJOR changes when a project has to change its code or when the protocol's own major version changes. The version of the protocol is separate; see section 6 of [docs/protocol.md](docs/protocol.md).
-
-A part belongs here once a second project really uses it.
-
-### 1.1.0
-
-- `DeviceProgram`, `ConnectAsync(program)` and `IdentifyAsync(program)`: one check of protocol, program, version and capabilities.
-- `ConnectAsync` throws `DeviceMismatchException` for another protocol; it is a `NotSupportedException`, as before.
-- The headers of the UART drivers and of the AVR tick can be included from C++. A project that wrapped them in `extern "C"` may keep doing so.
-- The UART adapter has tests.
-
-The protocol stays 1.0: boards need no update.
 
 ## Tests
 
@@ -71,3 +95,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 dotnet test dotnet/DeviceLink.sln
 ```
+
+## License
+
+MIT, see the file `LICENSE`. Drivers for STM32F4 use ST's LL library, which comes with its own license and is not part of this repository.

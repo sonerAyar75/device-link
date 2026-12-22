@@ -2,7 +2,7 @@ using DeviceLink.Protocol;
 
 namespace DeviceLink.Tests;
 
-/// <summary>The C# codec against docs/protocol.md §7 — the same vectors c/comm and the Python client check.</summary>
+/// <summary>The C# codec against docs/protocol.md §7 — the same vectors as c/comm checks.</summary>
 public class ProtocolTests
 {
     private static readonly (byte Seq, byte Cmd, string Payload, string Frame)[] Vectors =
