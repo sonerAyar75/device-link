@@ -2,6 +2,14 @@
 
 Versions are `MAJOR.MINOR.PATCH`. MAJOR changes when a project has to change its code or when the protocol's own major version changes. The protocol has a version of its own, see section 6 of [the protocol](docs/protocol.md).
 
+## 1.2.0
+
+- `ProtocolClientOptions.BoardStart`: pauses for a board that is just starting. Without them the bootloader of an Arduino Mega takes the PINGs for an upload and the program never starts. Off unless set; `BoardStartTiming.Bootloader` has measured values.
+- `ProtocolClient.WaitForBoardAsync`: the waiting of `ConnectAsync` for programs that open the port themselves.
+- `ConnectWindow` may be `Timeout.InfiniteTimeSpan`.
+
+The protocol stays 1.0: boards need no update.
+
 ## 1.1.1
 
 Documentation and license only; no code changed.

@@ -29,7 +29,9 @@ catch (TimeoutException)
 
 The check matters because the same command code means something else to every program. `new SerialTransportProvider().ListEndpoints()` lists the ports. Sending requests to unknown ports can disturb other devices, so filter them when you search for a board.
 
-`ConnectAsync` keeps asking for the `ConnectWindow` of the options, because some boards restart when their port is opened. A program that waits for its board in its own way calls `Open()` once and then `IdentifyAsync(expected)` until it succeeds.
+`ConnectAsync` keeps asking for the `ConnectWindow` of the options, because some boards restart when their port is opened. A program that opens the port itself calls `Open()` once, then `WaitForBoardAsync()` and `IdentifyAsync(expected)`.
+
+**Arduino Mega:** set `BoardStart`, see [Timing](#3-timing). Its bootloader takes any byte for the begin of an upload and then stays until the line is silent for 9 s. A PC that asks during the restart, and goes on asking, never reaches the program.
 
 ## 2. Requests
 
@@ -54,6 +56,14 @@ using var board = new ProtocolClient(transport, options);
 ```
 
 Without options these same values apply. `ReplyTimeout` has to be longer than the slowest handler of the board. Without a `ConnectWindow`, `ConnectAsync` makes one round of attempts only.
+
+For a board with a serial bootloader:
+
+```csharp
+var options = ProtocolClientOptions.Default with { BoardStart = BoardStartTiming.Bootloader };
+```
+
+The PC then sends nothing for 1.5 s after opening the port, or until the board reports its start, and stays silent for 10 s after an unanswered attempt. Connecting to a board that does not restart takes 1.5 s longer; one whose bootloader was disturbed is reached after about 12 s. If the board is reset while requests are running, those requests can disturb the bootloader too: stop sending and connect again.
 
 If the board uses the link watchdog, send something regularly, also when idle; `PingAsync()` is enough.
 

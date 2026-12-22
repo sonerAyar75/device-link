@@ -13,10 +13,17 @@ namespace DeviceLink.Client;
 /// <param name="Retries">Extra attempts after the first (the same frame, byte for byte).</param>
 /// <param name="ConnectWindow">
 /// How long <see cref="ProtocolClient.ConnectAsync"/> keeps pinging a silent device. An Arduino Uno resets when
-/// the port opens and its bootloader is silent for about a second; zero = a single PING.
+/// the port opens and its bootloader is silent for about a second; zero = a single PING,
+/// <see cref="Timeout.InfiniteTimeSpan"/> = until it answers.
 /// </param>
 public sealed record class ProtocolClientOptions(TimeSpan ReplyTimeout, int Retries, TimeSpan ConnectWindow = default)
 {
+    /// <summary>
+    /// When to send nothing because the board may be starting; null = ask at once and without pauses. A pause that has
+    /// begun is finished, and followed by a PING, also when the <see cref="ConnectWindow"/> ends meanwhile.
+    /// </summary>
+    public BoardStartTiming? BoardStart { get; init; }
+
     /// <summary>200 ms, 3 retries (protocol §4.4); connecting waits up to 3 s for a resetting board.</summary>
     public static ProtocolClientOptions Default { get; } = new(TimeSpan.FromMilliseconds(200), 3, TimeSpan.FromSeconds(3));
 }
@@ -48,6 +55,7 @@ public sealed class ProtocolClient : IDeviceConnection
     private readonly FrameParser _parser = new();
     private readonly object _parseLock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _wake = new(0);               // ends a pause: the board has started, or the connection is over
     private Pending? _pending;
     private int _seq;
     private int _strayFrames;
@@ -102,22 +110,35 @@ public sealed class ProtocolClient : IDeviceConnection
     public async Task<DeviceInfo> ConnectAsync(CancellationToken ct = default)
     {
         Open();
-        var deadline = DateTime.UtcNow + _options.ConnectWindow;
-        DeviceInfo info;
-        while (true)
+        var info = await WaitForBoardAsync(ct).ConfigureAwait(false);
+        DeviceIdentification.CheckProtocol(info);
+        return info;
+    }
+
+    /// <summary>
+    /// Pings until the board answers, with the <see cref="ProtocolClientOptions.ConnectWindow"/> and the
+    /// <see cref="ProtocolClientOptions.BoardStart"/> of the options. <see cref="ConnectAsync"/> does this by itself; it is
+    /// for programs that call <see cref="Open"/> on their own. The protocol of the board is not checked.
+    /// </summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The device info.</returns>
+    /// <exception cref="TimeoutException">The device did not answer within the window.</exception>
+    /// <exception cref="IOException">The connection was closed or failed.</exception>
+    public async Task<DeviceInfo> WaitForBoardAsync(CancellationToken ct = default)
+    {
+        var deadline = _options.ConnectWindow == Timeout.InfiniteTimeSpan ? DateTime.MaxValue : DateTime.UtcNow + _options.ConnectWindow;
+        for (var pause = _options.BoardStart?.Listen; ; pause = _options.BoardStart?.Silence)
         {
+            if (pause is { } quiet) await _wake.WaitAsync(quiet, ct).ConfigureAwait(false);
             try
             {
-                info = await PingAsync(ct).ConfigureAwait(false);
-                break;
+                return await PingAsync(ct).ConfigureAwait(false);
             }
             catch (TimeoutException) when (DateTime.UtcNow < deadline)
             {
                 // the board may still be in its bootloader after an auto-reset: ask again
             }
         }
-        DeviceIdentification.CheckProtocol(info);
-        return info;
     }
 
     /// <inheritdoc/>
@@ -197,7 +218,11 @@ public sealed class ProtocolClient : IDeviceConnection
         if (f.Seq == 0 && f.Cmd == Codes.Event && f.Payload.Length >= 1)
         {
             var e = new DeviceEvent(f.Payload[0], f.Payload[1..]);
-            if (e.Code == SystemEvents.Boot) DeviceRestarted?.Invoke();
+            if (e.Code == SystemEvents.Boot)
+            {
+                Wake();
+                DeviceRestarted?.Invoke();
+            }
             EventReceived?.Invoke(e);
             return;
         }
@@ -210,7 +235,14 @@ public sealed class ProtocolClient : IDeviceConnection
     private void OnFaulted(Exception ex)
     {
         Volatile.Read(ref _pending)?.Reply.TrySetException(new IOException("Transport failed.", ex));
+        Wake();
         Faulted?.Invoke(ex);
+    }
+
+    /// <summary>Ends the pause that runs, or the next one. Restarts while nobody waits do not add up.</summary>
+    private void Wake()
+    {
+        if (_wake.CurrentCount == 0) _wake.Release();
     }
 
     private static IOException Closed() => new("The connection was closed.");
@@ -224,6 +256,7 @@ public sealed class ProtocolClient : IDeviceConnection
         _transport.Faulted -= OnFaulted;
         _transport.Dispose();
         Volatile.Read(ref _pending)?.Reply.TrySetException(Closed());
+        Wake();
         // _gate is not disposed: queued requests still pass through it to learn that the connection is closed
     }
 }
