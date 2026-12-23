@@ -2,6 +2,14 @@
 
 Versions are `MAJOR.MINOR.PATCH`. MAJOR changes when a project has to change its code or when the protocol's own major version changes. The protocol has a version of its own, see section 6 of [the protocol](docs/protocol.md).
 
+## 1.3.0
+
+- Urgent messages for what cannot wait behind an open request, such as an emergency stop: `comm_config_t.on_urgent` on the board, `IUrgentChannel.SendUrgentAsync` on the PC.
+- `SimulatedDevice.OnUrgent`, and `ProtocolMinor` to play an older board.
+- `ProtocolClient` writes one frame at a time and never cancels a write halfway.
+
+The protocol becomes 1.1. Old boards and old PC programs keep working; only urgent messages need 1.1 on both sides.
+
 ## 1.2.0
 
 - `ProtocolClientOptions.BoardStart`: pauses for a board that is just starting. Without them the bootloader of an Arduino Mega takes the PINGs for an upload and the program never starts. Off unless set; `BoardStartTiming.Bootloader` has measured values.

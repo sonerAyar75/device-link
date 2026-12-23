@@ -7,7 +7,7 @@ public static class Wire
     public const byte VersionMajor = 1;
 
     /// <summary>Protocol minor version this library implements.</summary>
-    public const byte VersionMinor = 0;
+    public const byte VersionMinor = 1;
 
     /// <summary>First start byte of a frame.</summary>
     public const byte Sof1 = 0xAA;
@@ -41,6 +41,10 @@ public static class Codes
     public const byte Nack = 0x81;
     /// <summary>Unsolicited event, SEQ 0: [event code, data…].</summary>
     public const byte Event = 0x82;
+    /// <summary>Host → device outside the request order, SEQ 0: [urgent code, id, data…] (§4.1).</summary>
+    public const byte Urgent = 0x83;
+    /// <summary>First urgent code of the application.</summary>
+    public const byte UrgentAppFirst = 0x10;
 }
 
 /// <summary>Protocol-defined NACK codes (§5.3). Values ≥ 0x40 are application errors.</summary>
@@ -67,6 +71,8 @@ public static class SystemEvents
 {
     /// <summary>The device (re)started: [protocol major, protocol minor].</summary>
     public const byte Boot = 0x01;
+    /// <summary>An urgent message was handled: [urgent code, id, result].</summary>
+    public const byte UrgentDone = 0x02;
     /// <summary>First application event code.</summary>
     public const byte AppFirst = 0x10;
 }

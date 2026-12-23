@@ -79,7 +79,17 @@ They come on the thread that received the bytes. Return quickly, switch to the U
 
 `Traffic` reports every frame in both directions, which is handy for a log: `frame.ToHex()`.
 
-## 5. Without a board
+## 5. Urgent messages
+
+```csharp
+await board.SendUrgentAsync(0x10);              // passes the requests that are waiting
+```
+
+It is repeated every 50 ms until the board confirms, for at most 2 s; `ProtocolClientOptions.Urgent` changes that. A board with a protocol before 1.1 does not know urgent messages: `NotSupportedException`. Send an ordinary request then. Parts of the program that need only this depend on `IUrgentChannel`.
+
+It does not replace a switch that cuts the power.
+
+## 6. Without a board
 
 ```csharp
 var (host, end) = InMemoryTransport.CreatePair();
@@ -94,6 +104,6 @@ await board.RequestAsync(0x10, new byte[4]);     // succeeds after a retry
 Console.WriteLine(simulated.Executions(0x10));   // 1
 ```
 
-## 6. Other cables
+## 7. Other cables
 
 `StreamTransport` turns any `Stream` into a transport, for example a TCP connection. For everything else implement `IByteTransport`; what it has to keep to is written there and in [Architecture](architecture.md).

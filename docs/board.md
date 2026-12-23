@@ -132,7 +132,22 @@ comm_send_event(&link, 0x10, data, sizeof data);
 
 Call it from the main loop, never from an interrupt. Events are not repeated when they get lost.
 
-## 7. When something does not work
+## 7. Urgent messages
+
+For what cannot wait until the open request is settled, such as an emergency stop:
+
+```c
+static uint8_t on_urgent(void *ctx, uint8_t code, const uint8_t *data, uint8_t len)
+{
+    if (code != 0x10u) return COMM_ERR_UNKNOWN_CMD;
+    motor_stop(ctx);
+    return COMM_OK;
+}
+```
+
+Set `.on_urgent` and `.urgent_ctx` in `comm_config_t`. The engine confirms by itself. The handler runs again for every repeat of the PC, so it must do no harm the second time. It runs in the main loop like every handler: a loop that is busy for 100 ms stops the motor 100 ms late.
+
+## 8. When something does not work
 
 `comm_stats()` and the counters of the drivers show where frames are lost:
 

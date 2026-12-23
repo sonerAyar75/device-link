@@ -8,6 +8,7 @@
  *
  * What happens to a valid frame:
  * 1. The link counts as up, and the watchdog starts again.
+ *    An urgent message goes to comm_config_t::on_urgent and is confirmed with an event; the steps below do not apply.
  * 2. The same SEQ and CRC as the request before: its reply was lost, so it is sent once more. No handler runs.
  * 3. A system command (PING, GET_NAME) is answered here.
  * 4. An application command goes to its handler. The result becomes an ACK with the reply data or a NACK.
@@ -77,6 +78,18 @@ typedef struct {
     void *ctx;                 /**< passed to the handler */
 } comm_route_t;
 
+/**
+ * Handles an urgent message, such as an emergency stop. Runs inside comm_feed(), also while the host waits for the
+ * reply to a request, and must not block. The host repeats the message until it sees the confirmation, so the handler
+ * may run several times for one message: the action has to allow that.
+ * @param ctx   comm_config_t::urgent_ctx.
+ * @param code  Urgent code, COMM_URGENT_APP_FIRST or above.
+ * @param data  Data (valid only during the call).
+ * @param len   Length of the data.
+ * @return COMM_OK, or an error code; the host receives it with the confirmation.
+ */
+typedef uint8_t (*comm_urgent_fn)(void *ctx, uint8_t code, const uint8_t *data, uint8_t len);
+
 /** Identity and behaviour of this device; the struct must stay alive (usually a static const). */
 typedef struct {
     const char *name;                    /**< returned by GET_NAME (≤ COMM_MAX_PAYLOAD − 1 bytes) */
@@ -86,6 +99,8 @@ typedef struct {
     uint32_t link_timeout_ms;            /**< no valid frame for this long → link down (0 = watchdog off) */
     void (*on_link_change)(void *ctx, bool up);   /**< optional; for example stop the motor when the link drops */
     void *link_ctx;                      /**< passed to on_link_change */
+    comm_urgent_fn on_urgent;            /**< optional; without it every urgent message is confirmed as unknown */
+    void *urgent_ctx;                    /**< passed to on_urgent */
 } comm_config_t;
 
 /** Counters for diagnostics. */
@@ -98,6 +113,7 @@ typedef struct {
     uint32_t unknown_cmd;        /**< requests without a handler */
     uint32_t duplicates;         /**< retransmissions answered from the reply cache */
     uint32_t tx_dropped;         /**< frames the port could not accept */
+    uint32_t urgent;             /**< urgent messages, repeats included */
 } comm_stats_t;
 
 /** Link state. Allocate statically; fields are private. */

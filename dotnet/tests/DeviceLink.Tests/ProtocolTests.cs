@@ -15,6 +15,8 @@ public class ProtocolTests
         (3, 0x80, "102EFBFFFF", "AA55050380102EFBFFFFC0EA"),
         (4, 0x81, "5501", "AA5502048155017F72"),
         (0, 0x82, "010100", "AA55030082010100A1F4"),
+        (0, 0x83, "1001", "AA550200831001D724"),
+        (0, 0x82, "02100100", "AA550400820210010061CB"),
     ];
 
     private static byte[] Hex(string s) => Convert.FromHexString(s.Replace(" ", ""));

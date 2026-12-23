@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Text;
 using DeviceLink.Protocol;
 using DeviceLink.Transport;
@@ -24,6 +25,9 @@ public sealed record class ProtocolClientOptions(TimeSpan ReplyTimeout, int Retr
     /// </summary>
     public BoardStartTiming? BoardStart { get; init; }
 
+    /// <summary>Repeats of <see cref="ProtocolClient.SendUrgentAsync"/>.</summary>
+    public UrgentTiming Urgent { get; init; } = UrgentTiming.Default;
+
     /// <summary>200 ms, 3 retries (protocol §4.4); connecting waits up to 3 s for a resetting board.</summary>
     public static ProtocolClientOptions Default { get; } = new(TimeSpan.FromMilliseconds(200), 3, TimeSpan.FromSeconds(3));
 }
@@ -35,6 +39,7 @@ public sealed record class ProtocolClientOptions(TimeSpan ReplyTimeout, int Retr
 /// correctly only if no other request came in between. Concurrent callers are queued.</item>
 /// <item>SEQ runs 1 … 255 and starts at a random value (protocol §4.7).</item>
 /// <item>A lost reply is recovered by resending the identical frame; the device does not execute it twice.</item>
+/// <item>Urgent messages pass the queue: they only wait for the frame that is being written.</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -48,7 +53,7 @@ public sealed record class ProtocolClientOptions(TimeSpan ReplyTimeout, int Retr
 /// byte[] position = await board.RequestAsync(0x10, new byte[] { 0x2E, 0xFB, 0xFF, 0xFF });
 /// </code>
 /// </example>
-public sealed class ProtocolClient : IDeviceConnection
+public sealed class ProtocolClient : IDeviceConnection, IUrgentChannel
 {
     private readonly IByteTransport _transport;
     private readonly ProtocolClientOptions _options;
@@ -56,7 +61,10 @@ public sealed class ProtocolClient : IDeviceConnection
     private readonly object _parseLock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0);               // ends a pause: the board has started, or the connection is over
+    private readonly SemaphoreSlim _writeGate = new(1, 1);          // frames of requests and urgent messages must not mix
+    private readonly ConcurrentDictionary<byte, TaskCompletionSource<byte>> _urgent = new();   // by id
     private Pending? _pending;
+    private int _urgentId;
     private int _seq;
     private int _strayFrames;
     private volatile bool _disposed;
@@ -161,7 +169,7 @@ public sealed class ProtocolClient : IDeviceConnection
             for (var attempt = 0; attempt <= _options.Retries; attempt++)
             {
                 // a device that hangs does not take the bytes either: the port would wait for ever
-                await _transport.WriteAsync(bytes, ct).WaitAsync(_options.ReplyTimeout, ct).ConfigureAwait(false);
+                await WriteFrameAsync(bytes, _options.ReplyTimeout, ct).ConfigureAwait(false);
                 Traffic?.Invoke(TrafficDirection.Sent, frame);
                 var done = await Task.WhenAny(pending.Reply.Task, Task.Delay(_options.ReplyTimeout, ct)).ConfigureAwait(false);
                 if (done != pending.Reply.Task)
@@ -198,6 +206,66 @@ public sealed class ProtocolClient : IDeviceConnection
     public async Task<string> GetNameAsync(CancellationToken ct = default) =>
         Encoding.UTF8.GetString(await RequestAsync(Codes.GetName, ReadOnlyMemory<byte>.Empty, ct).ConfigureAwait(false));
 
+    /// <inheritdoc/>
+    public async Task SendUrgentAsync(byte code, ReadOnlyMemory<byte> data = default, CancellationToken ct = default)
+    {
+        if (code < Codes.UrgentAppFirst) throw new ArgumentOutOfRangeException(nameof(code), "Urgent codes are 0x10 … 0xFF.");
+        if (Info is { ProtocolMajor: 1, ProtocolMinor: < 1 }) throw new NotSupportedException("The device does not know urgent messages (protocol 1.1).");
+        var max = (Info?.MaxPayload ?? Wire.MaxPayloadLimit) - 2;
+        if (data.Length > max) throw new ArgumentException($"Data of {data.Length} bytes exceeds the device limit of {max}.", nameof(data));
+
+        var done = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+        byte id;
+        do id = (byte)Interlocked.Increment(ref _urgentId); while (!_urgent.TryAdd(id, done));
+        try
+        {
+            if (_disposed) throw Closed();
+            var frame = new Frame(0, Codes.Urgent, [code, id, .. data.Span]);
+            var bytes = FrameCodec.Encode(frame);
+            var end = DateTime.UtcNow + _options.Urgent.Window;
+            do
+            {
+                await WriteFrameAsync(bytes, _options.Urgent.Window, ct).ConfigureAwait(false);
+                Traffic?.Invoke(TrafficDirection.Sent, frame);
+                if (await Task.WhenAny(done.Task, Task.Delay(_options.Urgent.Repeat, ct)).ConfigureAwait(false) == done.Task)
+                {
+                    var result = await done.Task.ConfigureAwait(false);
+                    if (result != 0) throw new DeviceNackException(code, result);
+                    return;
+                }
+                ct.ThrowIfCancellationRequested();
+            }
+            while (DateTime.UtcNow < end);
+            throw new TimeoutException($"No confirmation of the urgent message 0x{code:X2}.");
+        }
+        finally
+        {
+            _urgent.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>
+    /// Writes one whole frame. The gate opens again when the port has taken the bytes, not when the caller stops
+    /// waiting, so a frame is never cut in two by another one.
+    /// </summary>
+    private async Task WriteFrameAsync(byte[] bytes, TimeSpan timeout, CancellationToken ct)
+    {
+        if (!await _writeGate.WaitAsync(timeout, ct).ConfigureAwait(false)) throw new TimeoutException("The port takes no bytes.");
+        Task write;
+        try
+        {
+            write = _transport.WriteAsync(bytes, CancellationToken.None);     // cancelling could leave half a frame
+        }
+        catch
+        {
+            _writeGate.Release();
+            throw;
+        }
+        _ = write.ContinueWith(t => { _ = t.Exception; _writeGate.Release(); }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        await write.WaitAsync(timeout, ct).ConfigureAwait(false);
+    }
+
     /// <summary>1 … 255, never 0.</summary>
     private byte NextSeq()
     {
@@ -217,6 +285,11 @@ public sealed class ProtocolClient : IDeviceConnection
         Traffic?.Invoke(TrafficDirection.Received, f);
         if (f.Seq == 0 && f.Cmd == Codes.Event && f.Payload.Length >= 1)
         {
+            if (f.Payload[0] == SystemEvents.UrgentDone)
+            {
+                if (f.Payload.Length >= 4 && _urgent.TryGetValue(f.Payload[2], out var urgent)) urgent.TrySetResult(f.Payload[3]);
+                return;
+            }
             var e = new DeviceEvent(f.Payload[0], f.Payload[1..]);
             if (e.Code == SystemEvents.Boot)
             {
@@ -234,7 +307,7 @@ public sealed class ProtocolClient : IDeviceConnection
 
     private void OnFaulted(Exception ex)
     {
-        Volatile.Read(ref _pending)?.Reply.TrySetException(new IOException("Transport failed.", ex));
+        Fail(new IOException("Transport failed.", ex));
         Wake();
         Faulted?.Invoke(ex);
     }
@@ -243,6 +316,13 @@ public sealed class ProtocolClient : IDeviceConnection
     private void Wake()
     {
         if (_wake.CurrentCount == 0) _wake.Release();
+    }
+
+    /// <summary>Ends the open request and the urgent messages.</summary>
+    private void Fail(IOException error)
+    {
+        Volatile.Read(ref _pending)?.Reply.TrySetException(error);
+        foreach (var urgent in _urgent.Values) urgent.TrySetException(error);
     }
 
     private static IOException Closed() => new("The connection was closed.");
@@ -255,7 +335,7 @@ public sealed class ProtocolClient : IDeviceConnection
         _transport.BytesReceived -= OnBytes;
         _transport.Faulted -= OnFaulted;
         _transport.Dispose();
-        Volatile.Read(ref _pending)?.Reply.TrySetException(Closed());
+        Fail(Closed());
         Wake();
         // _gate is not disposed: queued requests still pass through it to learn that the connection is closed
     }

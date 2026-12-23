@@ -144,7 +144,26 @@ static void handle_app(comm_t *c, const frame_t *f)
 }
 
 /**
- * Decides what a valid frame is: not a request, a repeated request, a system or an application command.
+ * Runs the handler of an urgent message and confirms it. The reply cache stays as it is: a request may be open.
+ * @param c  The link.
+ * @param f  The message.
+ */
+static void handle_urgent(comm_t *c, const frame_t *f)
+{
+    if (f->len < 2u) {
+        c->stats.ignored++;                /* no id to confirm */
+        return;
+    }
+    c->stats.urgent++;
+    const uint8_t code = f->payload[0];
+    uint8_t done[3] = { code, f->payload[1], COMM_ERR_UNKNOWN_CMD };
+    if (code >= COMM_URGENT_APP_FIRST && c->cfg->on_urgent)
+        done[2] = c->cfg->on_urgent(c->cfg->urgent_ctx, code, &f->payload[2], (uint8_t)(f->len - 2u));
+    comm_send_event(c, COMM_EVT_URGENT_DONE, done, sizeof done);
+}
+
+/**
+ * Decides what a valid frame is: urgent, not a request, a repeated request, a system or an application command.
  * @param c  The link.
  * @param f  The frame.
  */
@@ -154,8 +173,12 @@ static void on_frame(comm_t *c, const frame_t *f)
     c->last_frame_ms = now(c);
     set_link(c, true);                     /* any valid frame proves the link */
 
+    if (f->seq == 0u && f->cmd == COMM_CMD_URGENT) {
+        handle_urgent(c, f);
+        return;
+    }
     if (f->seq == 0u || f->cmd == 0u || f->cmd >= COMM_RSP_ACK) {
-        c->stats.ignored++;                /* not a request: SEQ 0 is reserved for events */
+        c->stats.ignored++;                /* not a request */
         return;
     }
     if (c->have_last && f->seq == c->last_seq && f->crc == c->last_crc) {

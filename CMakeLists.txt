@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(DeviceLink VERSION 1.2.0 LANGUAGES C)
+project(DeviceLink VERSION 1.3.0 LANGUAGES C)
 
 # A project that adds this folder with add_subdirectory links device_link_comm and the adapters it needs.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)

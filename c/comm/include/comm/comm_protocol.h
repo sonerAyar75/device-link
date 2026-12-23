@@ -13,7 +13,7 @@
  */
 
 #define COMM_PROTO_VERSION_MAJOR 1u   /**< incompatible wire changes */
-#define COMM_PROTO_VERSION_MINOR 0u   /**< compatible additions */
+#define COMM_PROTO_VERSION_MINOR 1u   /**< compatible additions */
 
 #define COMM_SOF1 0xAAu                /**< first start byte */
 #define COMM_SOF2 0x55u                /**< second start byte */
@@ -30,7 +30,8 @@ enum {
     COMM_RSP_ACK = 0x80,           /**< [request cmd, reply data…] */
     COMM_RSP_NACK = 0x81,          /**< [request cmd, error code] */
     COMM_RSP_EVENT = 0x82,         /**< unsolicited, SEQ 0: [event code, data…] */
-    /* 0x83 … 0xFF reserved */
+    COMM_CMD_URGENT = 0x83,        /**< host → device outside the request order, SEQ 0: [urgent code, id, data…] */
+    /* 0x84 … 0xFF reserved */
 };
 
 /** NACK error codes. 0x01 … 0x3F are defined here; 0x40 … 0xFF belong to the application. */
@@ -49,7 +50,13 @@ enum {
 /** Event codes. 0x00 … 0x0F are system events; 0x10 … 0xFF belong to the application. */
 enum {
     COMM_EVT_BOOT = 0x01,          /**< device (re)started: [proto maj, proto min]; the PC must forget old SEQ state */
+    COMM_EVT_URGENT_DONE = 0x02,   /**< an urgent message was handled: [urgent code, id, result] */
     COMM_EVT_APP_FIRST = 0x10,     /**< first event code of the application */
+};
+
+/** Urgent codes. 0x00 … 0x0F are reserved; 0x10 … 0xFF belong to the application. */
+enum {
+    COMM_URGENT_APP_FIRST = 0x10,  /**< first urgent code of the application */
 };
 
 /** @} */

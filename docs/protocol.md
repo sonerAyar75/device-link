@@ -1,4 +1,4 @@
-# Serial protocol, version 1.0
+# Serial protocol, version 1.1
 
 This document is the **single source of truth** for the protocol. Every implementation, whether in C (`c/comm`), C# (`dotnet/src/DeviceLink`) or another language, follows these rules and must be able to produce all test vectors of section 7 byte for byte. The C library checks the vectors in its own tests (`protocol_document_vectors`).
 
@@ -41,18 +41,32 @@ The protocol does not depend on the transport; all it needs is an ordered stream
 
 ## 3. Roles
 
-The **host** (a PC, a phone, another MCU) sends requests; the **device** answers each request with exactly one reply. The device may also send **events** (EVENT) on its own. The device never sends requests to the host.
+The **host** (a PC, a phone, another MCU) sends requests; the **device** answers each request with exactly one reply. The device may also send **events** (EVENT) on its own. The device never sends requests to the host. A message that cannot wait its turn, such as an emergency stop, goes as an **urgent message** (section 4.1), outside the order of the requests.
 
 ## 4. Sequence numbers (SEQ) and reliability
 
 1. The host increments SEQ for every new request, in the range **1 … 255**; 1 follows 255. **0 is not used.**
 2. The device's reply carries the SEQ of the request. The host matches replies by SEQ.
-3. **SEQ 0** is only for events the device sends on its own. The device ignores a request with SEQ 0.
+3. **SEQ 0** is only for events the device sends on its own and for urgent messages of the host. The device ignores a request with SEQ 0.
 4. **Timeout and retry:** when no reply arrives, the host sends the same frame again **with the same SEQ, byte for byte**. Recommended: wait 200 ms, retry at most 3 times.
 5. **Duplicate suppression:** when the device receives a frame with the same SEQ and the same CRC as the previous request, it **does not execute the command again**; it sends the previous reply once more. A lost ACK therefore never makes a motor move twice.
 6. The host must not use the same SEQ for two **different** requests in a row.
 7. After a restart the host should start at a random SEQ. After a restart the device sends EVENT BOOT (section 5.4); on this event the host should send its pending requests again.
 8. **Link watchdog (optional, a device setting):** when the device receives no valid frame for a given time, it considers the link lost and tells the application (which may, for example, stop a motor). To prevent this the host must send a PING or a status query regularly, also when idle. The time is specific to the device and is stated in the application's documentation.
+
+### 4.1 Urgent messages (since 1.1)
+
+A request waits until the one before it is settled, which takes up to 800 ms when replies get lost. An urgent message does not wait.
+
+1. The host sends CMD `0x83` with **SEQ 0** and the payload `[urgent code, id, data …]`. It may do so at any time between two frames, also while a request is open. It must not interrupt a frame.
+2. The device handles it at once and confirms with EVENT `URGENT_DONE`: `[0x02, urgent code, id, result]`. The result is 0 or an error code of section 5.3.
+3. Without a confirmation the host repeats the message **with the same id**. Recommended: every 50 ms, for at most 2 s.
+4. The device **does not suppress repeats**: it handles and confirms each one. Only actions that may run twice without harm are allowed, such as "stop". "Move by 1 mm" is not.
+5. The host uses a new id for each new message, so that a late confirmation of an older one is not taken for its own.
+6. An urgent message does not touch the reply kept for the last request. A request that was open stays open and is settled as usual.
+7. The host must not rely on it when the PING reply states a protocol version below 1.1. Such a device ignores the message.
+
+It is as fast as the main loop of the device, and it needs a working cable. It does not replace a switch that cuts the power.
 
 ## 5. Codes
 
@@ -68,7 +82,8 @@ The **host** (a PC, a phone, another MCU) sends requests; the **device** answers
 | `0x80` | ACK: `[request CMD, reply data …]` |
 | `0x81` | NACK: `[request CMD, error code]` |
 | `0x82` | EVENT: `[event code, data …]`, SEQ 0 |
-| `0x83 … 0xFF` | Reserved |
+| `0x83` | URGENT (host to device): `[urgent code, id, data …]`, SEQ 0 |
+| `0x84 … 0xFF` | Reserved |
 
 ### 5.2 System commands (every device has them)
 
@@ -107,8 +122,16 @@ A system command that arrives with a payload is answered with NACK `BAD_LENGTH`.
 | Code | Name | Data |
 |---|---|---|
 | `0x01` | BOOT | `[protocol major, protocol minor]`: the device has restarted |
-| `0x02 … 0x0F` | | Reserved |
+| `0x02` | URGENT_DONE | `[urgent code, id, result]`: an urgent message was handled, see section 4.1 |
+| `0x03 … 0x0F` | | Reserved |
 | `0x10 … 0xFF` | | Events defined by the application |
+
+### 5.5 Urgent codes (byte 1 of an URGENT)
+
+| Code | Meaning |
+|---|---|
+| `0x00 … 0x0F` | Reserved; the device answers UNKNOWN_CMD |
+| `0x10 … 0xFF` | Defined by the application |
 
 ## 6. Versioning
 
@@ -130,6 +153,8 @@ The tests of `c/comm` and of the C# client check these frames. Every implementat
 | Its ACK, accepted value −1234 | 3 | `80` | `10 2E FB FF FF` | `AA 55 05 03 80 10 2E FB FF FF C0 EA` |
 | NACK, `0x55` is unknown | 4 | `81` | `55 01` | `AA 55 02 04 81 55 01 7F 72` |
 | EVENT BOOT, protocol 1.0 | 0 | `82` | `01 01 00` | `AA 55 03 00 82 01 01 00 A1 F4` |
+| URGENT, code `0x10`, id 1 | 0 | `83` | `10 01` | `AA 55 02 00 83 10 01 D7 24` |
+| EVENT URGENT_DONE, code `0x10`, id 1, result 0 | 0 | `82` | `02 10 01 00` | `AA 55 04 00 82 02 10 01 00 61 CB` |
 
 ## 8. Example exchange
 

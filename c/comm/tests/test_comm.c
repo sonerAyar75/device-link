@@ -84,6 +84,23 @@ static const comm_route_t ROUTES[] = {
     { 0x12, on_overrun, NULL },
 };
 
+typedef struct {
+    int calls;
+    uint8_t code, len, first;
+} urgent_t;
+
+static urgent_t U;
+
+static uint8_t on_urgent(void *ctx, uint8_t code, const uint8_t *data, uint8_t len)
+{
+    urgent_t *u = ctx;
+    u->calls++;
+    u->code = code;
+    u->len = len;
+    u->first = len > 0u ? data[0] : 0u;
+    return code == 0x10u ? COMM_OK : COMM_ERR_NOT_SUPPORTED;
+}
+
 static const comm_config_t CFG = {
     .name = "board-lab",
     .app_version_major = 0,
@@ -92,12 +109,15 @@ static const comm_config_t CFG = {
     .link_timeout_ms = 500,
     .on_link_change = on_link,
     .link_ctx = &F,
+    .on_urgent = on_urgent,
+    .urgent_ctx = &U,
 };
 
 static void setup(void)
 {
     memset(&F, 0, sizeof F);
     memset(&M, 0, sizeof M);
+    memset(&U, 0, sizeof U);
     F.ms = 1000;
     CHECK(comm_init(&C, &IO, &CFG, ROUTES, sizeof ROUTES / sizeof ROUTES[0]));
 }
@@ -170,6 +190,8 @@ static void protocol_document_vectors(void)
           { 0xAA, 0x55, 0x05, 0x03, 0x80, 0x10, 0x2E, 0xFB, 0xFF, 0xFF, 0xC0, 0xEA } },
         { 4, 0x81, 2, { 0x55, 0x01 }, { 0xAA, 0x55, 0x02, 0x04, 0x81, 0x55, 0x01, 0x7F, 0x72 } },
         { 0, 0x82, 3, { 0x01, 0x01, 0x00 }, { 0xAA, 0x55, 0x03, 0x00, 0x82, 0x01, 0x01, 0x00, 0xA1, 0xF4 } },
+        { 0, 0x83, 2, { 0x10, 0x01 }, { 0xAA, 0x55, 0x02, 0x00, 0x83, 0x10, 0x01, 0xD7, 0x24 } },
+        { 0, 0x82, 4, { 0x02, 0x10, 0x01, 0x00 }, { 0xAA, 0x55, 0x04, 0x00, 0x82, 0x02, 0x10, 0x01, 0x00, 0x61, 0xCB } },
     };
     for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) {
         uint8_t buf[FRAME_MAX_SIZE];
@@ -451,6 +473,64 @@ static void full_tx_buffer_is_counted(void)
     CHECK_EQ(r.cmd, COMM_RSP_ACK);
 }
 
+static void an_urgent_message_is_handled_and_confirmed(void)
+{
+    setup();
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x10\x07\x2A", 3);
+    const frame_t r = one();
+    CHECK(r.seq == 0 && r.cmd == COMM_RSP_EVENT && r.len == 4);
+    const uint8_t expect[4] = { COMM_EVT_URGENT_DONE, 0x10, 7, COMM_OK };
+    CHECK_MEM(r.payload, expect, 4);
+    CHECK(U.calls == 1 && U.code == 0x10 && U.len == 1 && U.first == 0x2A);
+    CHECK(comm_link_up(&C));
+}
+
+static void an_urgent_message_leaves_the_open_request_alone(void)
+{
+    setup();
+    uint8_t p[4];
+    comm_put_i32(p, 777);
+    send(11, 0x10, p, 4);
+    const frame_t first = one();                       /* suppose this reply is lost … */
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x10\x01", 2);
+    one();
+    send(11, 0x10, p, 4);                              /* … the host resends after the urgent message */
+    const frame_t again = one();
+    CHECK_EQ(M.calls, 1);                              /* still recognised: not executed twice */
+    CHECK_EQ(again.crc, first.crc);
+}
+
+static void a_repeated_urgent_message_is_confirmed_again(void)
+{
+    setup();
+    F.refuse = true;
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x10\x01", 2);   /* handled, but the confirmation is lost */
+    F.refuse = false;
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x10\x01", 2);
+    one();
+    CHECK_EQ(U.calls, 2);
+    CHECK_EQ(comm_stats(&C)->urgent, 2u);
+}
+
+static void urgent_messages_that_cannot_be_handled(void)
+{
+    setup();
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x11\x01", 2);   /* the handler refuses */
+    CHECK_EQ(one().payload[3], COMM_ERR_NOT_SUPPORTED);
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x0F\x02", 2);   /* a reserved code never reaches the handler */
+    CHECK_EQ(one().payload[3], COMM_ERR_UNKNOWN_CMD);
+    CHECK_EQ(U.calls, 1);
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x10", 1);       /* no id */
+    send(5, COMM_CMD_URGENT, (const uint8_t *)"\x10\x01", 2);   /* a SEQ makes it no urgent message */
+    CHECK_EQ(F.n, 0u);
+    CHECK_EQ(U.calls, 1);
+
+    static const comm_config_t plain = { .name = "plain" };
+    CHECK(comm_init(&C, &IO, &plain, NULL, 0));
+    send(0, COMM_CMD_URGENT, (const uint8_t *)"\x10\x03", 2);   /* a device without a handler */
+    CHECK_EQ(one().payload[3], COMM_ERR_UNKNOWN_CMD);
+}
+
 int main(void)
 {
     RUN(crc_check_value);
@@ -475,5 +555,9 @@ int main(void)
     RUN(clock_wraparound_is_harmless);
     RUN(events_use_seq_zero);
     RUN(full_tx_buffer_is_counted);
+    RUN(an_urgent_message_is_handled_and_confirmed);
+    RUN(an_urgent_message_leaves_the_open_request_alone);
+    RUN(a_repeated_urgent_message_is_confirmed_again);
+    RUN(urgent_messages_that_cannot_be_handled);
     return TEST_SUMMARY();
 }

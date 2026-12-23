@@ -59,6 +59,7 @@ The ring buffer needs no lock because it has one writer and one reader, and each
 ## Limits
 
 - **At most once, until a restart.** The board forgets the reply it kept when it restarts. A request that was sent again across a restart can run once before and once after it. The event BOOT tells the PC that this may have happened.
+- **Urgent messages may run twice.** They are repeated until confirmed and are not recognised as repeats. That keeps the reply for the open request untouched.
 - **Events can get lost.** They are not acknowledged. Offer a command to read any state that must not be missed.
 - **A failed request is an open question.** After a timeout the PC does not know whether the command ran. Read the state back before deciding.
 - **Payloads are at most 250 bytes,** and less with small buffers, see the [board guide](board.md). Split larger data in the project's own commands.

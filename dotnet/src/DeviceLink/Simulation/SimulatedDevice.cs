@@ -42,6 +42,7 @@ public sealed class SimulatedDevice : IDisposable
     private readonly Dictionary<byte, Func<byte[], DeviceResult>> _routes = new();
     private readonly Dictionary<byte, int> _executions = new();
     private readonly object _lock = new();
+    private Func<byte, byte[], byte>? _urgent;
     private byte[]? _lastReply;
     private byte _lastSeq;
     private ushort _lastCrc;
@@ -80,6 +81,9 @@ public sealed class SimulatedDevice : IDisposable
     /// <summary>Largest LEN accepted.</summary>
     public byte MaxPayload { get; }
 
+    /// <summary>Protocol minor version; 0 plays a board from before the urgent messages.</summary>
+    public byte ProtocolMinor { get; init; } = Wire.VersionMinor;
+
     /// <summary>Fault injection: the next N replies are computed (and cached) but not sent.</summary>
     public int DropNextReplies { get; set; }
 
@@ -103,6 +107,15 @@ public sealed class SimulatedDevice : IDisposable
         return this;
     }
 
+    /// <summary>Sets the handler of urgent messages. It runs again for every repeat.</summary>
+    /// <param name="handler">Urgent code and data → 0 or an error code.</param>
+    /// <returns>This device (fluent).</returns>
+    public SimulatedDevice OnUrgent(Func<byte, byte[], byte> handler)
+    {
+        _urgent = handler;
+        return this;
+    }
+
     /// <summary>How many times a command was really executed (retransmissions excluded).</summary>
     /// <param name="command">Command code.</param>
     /// <returns>Count.</returns>
@@ -112,14 +125,14 @@ public sealed class SimulatedDevice : IDisposable
     public void Start()
     {
         _transport.Open();
-        SendEvent(SystemEvents.Boot, Wire.VersionMajor, Wire.VersionMinor);
+        SendEvent(SystemEvents.Boot, Wire.VersionMajor, ProtocolMinor);
     }
 
     /// <summary>Simulates pressing RESET: forgets the reply cache and sends BOOT again.</summary>
     public void Reset()
     {
         lock (_lock) _lastReply = null;
-        SendEvent(SystemEvents.Boot, Wire.VersionMajor, Wire.VersionMinor);
+        SendEvent(SystemEvents.Boot, Wire.VersionMajor, ProtocolMinor);
     }
 
     /// <summary>Sends an unsolicited event.</summary>
@@ -141,6 +154,14 @@ public sealed class SimulatedDevice : IDisposable
 
     private void Handle(Frame f)
     {
+        if (f.Seq == 0 && f.Cmd == Codes.Urgent && ProtocolMinor >= 1)
+        {
+            if (f.Payload.Length < 2) return;
+            var known = f.Payload[0] >= Codes.UrgentAppFirst && _urgent is not null;
+            var outcome = known ? _urgent!(f.Payload[0], f.Payload[2..]) : (byte)ProtocolError.UnknownCommand;
+            SendEvent(SystemEvents.UrgentDone, f.Payload[0], f.Payload[1], outcome);
+            return;
+        }
         if (f.Seq == 0 || f.Cmd == 0 || f.Cmd >= Codes.Ack) return;      // not a request
         var crc = BinaryPrimitives.ReadUInt16LittleEndian(FrameCodec.Encode(f).AsSpan(5 + f.Payload.Length));
         if (_lastReply is not null && f.Seq == _lastSeq && crc == _lastCrc)
@@ -169,7 +190,7 @@ public sealed class SimulatedDevice : IDisposable
             {
                 var caps = new byte[4];
                 BinaryPrimitives.WriteUInt32LittleEndian(caps, Capabilities);
-                return DeviceResult.Ok([Wire.VersionMajor, Wire.VersionMinor, MaxPayload, AppMajor, AppMinor, .. caps]);
+                return DeviceResult.Ok([Wire.VersionMajor, ProtocolMinor, MaxPayload, AppMajor, AppMinor, .. caps]);
             }
             if (f.Cmd == Codes.GetName) return DeviceResult.Ok(Encoding.UTF8.GetBytes(Name));
             return DeviceResult.Fail(ProtocolError.UnknownCommand);
