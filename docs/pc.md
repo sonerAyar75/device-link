@@ -37,6 +37,27 @@ var ports = new UsbTransportProvider(new SerialTransportProvider(baud: 115200), 
 
 `WindowsUsbPortDirectory` works on Windows only. For another system implement `IUsbPortDirectory`.
 
+**Let the user choose a port as well.** The filter is right for looking by itself, but it hides every board whose identity is not in the list: one behind a CH340 or FTDI adapter, a Bluetooth or RS-232 port, a new board. Offer all ports for a choice by hand, and use the filter only as long as nothing is chosen:
+
+```csharp
+public sealed class PortChoice(ITransportProvider likely, ITransportProvider all) : ITransportProvider
+{
+    public string? Chosen { get; set; }                                  // null: look for the board by itself
+    public IReadOnlyList<string> Available => all.ListEndpoints();       // what the user can choose from
+    public string Name => all.Name;
+
+    public IReadOnlyList<string> ListEndpoints() => Chosen is null ? likely.ListEndpoints()
+        : all.ListEndpoints().Where(port => port.Equals(Chosen, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    public IByteTransport Create(string endpoint) => all.Create(endpoint);
+}
+
+var all = new SerialTransportProvider(baud: 115200);
+var choice = new PortChoice(new UsbTransportProvider(all, new WindowsUsbPortDirectory(), "VID_0483&PID_5740"), all);
+```
+
+Check the program with `ConnectAsync(expected)` on a chosen port too: the user can pick the wrong one. Reading the identities from a settings file lets a new board be added without a new version of the program.
+
 `ConnectAsync` keeps asking for the `ConnectWindow` of the options, because some boards restart when their port is opened. A program that opens the port itself calls `Open()` once, then `WaitForBoardAsync()` and `IdentifyAsync(expected)`.
 
 **Arduino Mega:** set `BoardStart`, see [Timing](#3-timing). Its bootloader takes any byte for the begin of an upload and then stays until the line is silent for 9 s. A PC that asks during the restart, and goes on asking, never reaches the program.
