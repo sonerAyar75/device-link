@@ -4,6 +4,8 @@
 
 A part belongs here once a second project really uses it. The commands of a project never do: the library must not know what a payload means.
 
+Of the support for a chip, only what carries bytes belongs here: UART, USB, and the tick the engine needs. Processor clock, motors and sensors stay in the project.
+
 ## Building and testing
 
 | Tool | Needed for |

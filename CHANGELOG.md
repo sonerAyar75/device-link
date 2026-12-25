@@ -2,6 +2,16 @@
 
 Versions are `MAJOR.MINOR.PATCH`. MAJOR changes when a project has to change its code or when the protocol's own major version changes. The protocol has a version of its own, see section 6 of [the protocol](docs/protocol.md).
 
+## 1.4.0
+
+Parts that several projects had copied from each other. Nothing changes for a project that does not use them.
+
+- `c/drivers/stm32f4/uart_port`: pins, clock, baud rate and interrupt of USART1 and USART2, for a firmware without CubeMX.
+- `c/drivers/stm32f4/usb_serial`: the chip's own USB connector as a serial port, on ST's USB device library.
+- `UsbTransportProvider`: lists only the ports with the USB identities that the project names. `WindowsUsbPortDirectory` finds them on Windows; for another system implement `IUsbPortDirectory`.
+
+The protocol stays 1.1: boards need no update.
+
 ## 1.3.0
 
 - Urgent messages for what cannot wait behind an open request, such as an emergency stop: `comm_config_t.on_urgent` on the board, `IUrgentChannel.SendUrgentAsync` on the PC.

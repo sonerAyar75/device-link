@@ -76,3 +76,13 @@ The bytes must arrive in order. Everything else, such as pieces of any size, noi
 ## Adding a chip
 
 A UART driver with the functions `uart_write` and `uart_read` in a header named `uart.h` works with the existing adapter. Take one of the folders in `c/drivers` as a template. Its write function must take a whole frame or nothing.
+
+Everything that knows a chip stays in `c/drivers/<family>`, so a new board never touches the engine or the adapters. What exists today:
+
+| Board | Way to the PC | Drivers |
+|---|---|---|
+| Arduino Uno (ATmega328P), Mega (ATmega2560) | UART | `avr/uart`, `avr/tick` |
+| Nucleo-F446RE | UART to the ST-LINK | `stm32f4/uart`, and `stm32f4/uart_port` without CubeMX |
+| STM32F407 Discovery | its own USB connector | `stm32f4/usb_serial`, or the code of CubeMX |
+
+A project compiles only the folders it needs.

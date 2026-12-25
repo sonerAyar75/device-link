@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\DeviceLink\DeviceLink.csproj" />
+    <ProjectReference Include="..\..\src\DeviceLink.Serial\DeviceLink.Serial.csproj" />
   </ItemGroup>
 </Project>

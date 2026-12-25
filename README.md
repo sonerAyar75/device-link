@@ -15,9 +15,9 @@ c/comm                        protocol engine: frames, CRC, ACK/NACK, duplicate 
 c/ringbuf                     lock-free ring buffer between an interrupt and the main loop
 c/adapters/comm_uart          UART driver ↔ engine
 c/adapters/comm_cdc           USB serial port ↔ engine; reaches the USB stack through a small port
-c/drivers                     interrupt-driven UART for STM32F4 and AVR, 1 ms tick for AVR
+c/drivers                     interrupt-driven UART for STM32F4 and AVR, USB serial port for STM32F4, 1 ms tick for AVR
 dotnet/src/DeviceLink         client with retries, frames, transports, simulated board
-dotnet/src/DeviceLink.Serial  serial ports
+dotnet/src/DeviceLink.Serial  serial ports, and finding those of a certain USB device
 docs                          protocol, architecture and guides
 ```
 
@@ -82,7 +82,7 @@ A project stays on the version it has until it takes a newer one:
 ```
 cd external/device-link
 git fetch --tags
-git checkout v1.3.0
+git checkout v1.4.0
 ```
 
 Then run the project's tests and commit the changed submodule.
@@ -98,4 +98,4 @@ dotnet test dotnet/DeviceLink.sln
 
 ## License
 
-MIT, see the file `LICENSE`. Drivers for STM32F4 use ST's LL library, which comes with its own license and is not part of this repository.
+MIT, see the file `LICENSE`. Drivers for STM32F4 use ST's LL library, the USB serial port also ST's HAL and USB device library. These come with their own licenses and are not part of this repository.

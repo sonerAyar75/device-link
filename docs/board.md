@@ -10,8 +10,10 @@ How to put the link into a firmware. The PC side is described in the [PC guide](
 | Ring buffer | `c/ringbuf/src/ringbuf.c`, include `c/ringbuf/include` | both adapters |
 | UART adapter | `c/adapters/comm_uart` | UART |
 | UART driver | `c/drivers/stm32f4/uart` or `c/drivers/avr/uart` | UART |
+| UART setup | `c/drivers/stm32f4/uart_port` | UART without CubeMX |
 | Tick | `c/drivers/avr/tick` | AVR without another millisecond counter |
 | USB adapter | `c/adapters/comm_cdc` | USB serial port |
+| USB driver | `c/drivers/stm32f4/usb_serial` | USB serial port without CubeMX |
 
 With CMake, link `device_link_comm` and, for USB, `device_link_cdc`. The UART parts need the headers of the chip, so add their files to the firmware target itself.
 
@@ -92,6 +94,14 @@ void link_start(void)
 void link_poll(void) { comm_uart_poll(&adapter); }     /* in every turn of the main loop */
 ```
 
+Without CubeMX, `uart_port_open()` also sets up pins, clock, baud rate and interrupt. It brings the handlers of USART1 and USART2, so leave out your own:
+
+```c
+comm_uart_bind(&adapter, &uart, &link, millis);
+comm_init(&link, &adapter.io, &config, routes, sizeof routes / sizeof routes[0]);
+uart_port_open(&uart, UART_PORT_2, 115200u);           /* the ST-LINK of a Nucleo-64 */
+```
+
 ATmega2560; on the ATmega328P the interrupts are `USART_RX_vect` and `USART_UDRE_vect`:
 
 ```c
@@ -121,6 +131,24 @@ for (;;) comm_cdc_poll(&adapter);
 ```
 
 Pass received bytes to `comm_cdc_on_receive()` in the receive callback. While no host is connected, frames are dropped and not kept.
+
+Without CubeMX, `usb_serial.h` drives the USB connector of an STM32F4:
+
+```c
+static bool usb_connected(void *ctx) { (void)ctx; return usb_serial_connected(); }
+static bool usb_busy(void *ctx) { (void)ctx; return usb_serial_busy(); }
+static bool usb_send(void *ctx, const uint8_t *data, uint16_t len) { (void)ctx; return usb_serial_send(data, len); }
+static void on_receive(const uint8_t *data, uint32_t len) { comm_cdc_on_receive(&adapter, data, len); }
+
+static const cdc_port_t port = { NULL, usb_connected, usb_busy, usb_send };
+static const usb_serial_config_t usb = { "Maker", "Product", on_receive };
+
+comm_cdc_bind(&adapter, &port, &link, usb_serial_millis);
+comm_init(&link, &adapter.io, &config, routes, sizeof routes / sizeof routes[0]);
+usb_serial_begin(&usb, SystemCoreClock);
+```
+
+What it needs from ST's package is written in the header.
 
 ## 6. Events
 

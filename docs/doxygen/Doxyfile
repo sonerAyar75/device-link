@@ -3,7 +3,7 @@
 # Only settings that differ from the defaults are listed. See CONTRIBUTING.md.
 
 PROJECT_NAME           = device-link
-PROJECT_NUMBER         = 1.3.0
+PROJECT_NUMBER         = 1.4.0
 PROJECT_BRIEF          = "The link between a small board and a PC"
 OUTPUT_DIRECTORY       = build/docs
 STRIP_FROM_PATH        = .

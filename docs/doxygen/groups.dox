@@ -83,6 +83,14 @@
  * @ingroup drivers
  * @brief Interrupt-driven USART on ST's LL library. Same functions as the AVR driver, so the adapter fits both.
  *
+ * @defgroup uart_port_stm32 UART setup, STM32F4
+ * @ingroup drivers
+ * @brief Pins, clock, baud rate and interrupt for the UART driver, for a firmware without CubeMX.
+ *
+ * @defgroup usb_serial_stm32 USB serial port, STM32F4
+ * @ingroup drivers
+ * @brief The chip's own USB connector as a serial port, on ST's USB device library.
+ *
  * @defgroup uart_avr UART driver, AVR
  * @ingroup drivers
  * @brief Interrupt-driven USART0 of the ATmega328P and ATmega2560. Same functions as the STM32F4 driver.

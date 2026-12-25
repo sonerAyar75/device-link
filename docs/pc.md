@@ -27,7 +27,15 @@ catch (TimeoutException)
 }
 ```
 
-The check matters because the same command code means something else to every program. `new SerialTransportProvider().ListEndpoints()` lists the ports. Sending requests to unknown ports can disturb other devices, so filter them when you search for a board.
+The check matters because the same command code means something else to every program. `new SerialTransportProvider().ListEndpoints()` lists the ports. Sending requests to unknown ports can disturb other devices, so let only those through that belong to your boards:
+
+```csharp
+var ports = new UsbTransportProvider(new SerialTransportProvider(baud: 115200), new WindowsUsbPortDirectory(),
+    "VID_0483&PID_5740",      // the chip's own USB connector, see usb_serial.h
+    "VID_0483&PID_37");       // any ST-LINK
+```
+
+`WindowsUsbPortDirectory` works on Windows only. For another system implement `IUsbPortDirectory`.
 
 `ConnectAsync` keeps asking for the `ConnectWindow` of the options, because some boards restart when their port is opened. A program that opens the port itself calls `Open()` once, then `WaitForBoardAsync()` and `IdentifyAsync(expected)`.
 
