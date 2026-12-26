@@ -29,7 +29,7 @@
 #define COMM_MAX_PAYLOAD 64
 #endif
 
-/** A frame whose bytes stop arriving for this long is abandoned (ms; 0 = never). */
+/** A frame whose bytes stop arriving for this long is abandoned (ms; 0 = never). Checked by comm_poll(). */
 #ifndef COMM_INTERBYTE_TIMEOUT_MS
 #define COMM_INTERBYTE_TIMEOUT_MS 50u
 #endif

@@ -216,15 +216,6 @@ bool comm_init(comm_t *c, const comm_io_t *io, const comm_config_t *cfg, const c
 void comm_feed(comm_t *c, const uint8_t *data, size_t len)
 {
     if (c->io == NULL || len == 0u) return;
-    const uint32_t t = now(c);
-#if COMM_INTERBYTE_TIMEOUT_MS > 0
-    if (frame_parser_busy(&c->parser) && (uint32_t)(t - c->last_byte_ms) > COMM_INTERBYTE_TIMEOUT_MS) {
-        frame_parser_reset(&c->parser);    /* the rest of that frame is never coming */
-        c->stats.interbyte_timeouts++;
-    }
-#endif
-    c->last_byte_ms = t;
-
     for (size_t i = 0; i < len; i++) {
         frame_t f;
         switch (frame_parser_feed(&c->parser, data[i], &f)) {
@@ -234,11 +225,20 @@ void comm_feed(comm_t *c, const uint8_t *data, size_t len)
         default: break;
         }
     }
+    c->last_byte_ms = now(c);              /* read here: a handler may have taken long */
 }
 
 void comm_poll(comm_t *c)
 {
-    if (c->io == NULL || !c->link_up || c->cfg->link_timeout_ms == 0u) return;
+    if (c->io == NULL) return;
+#if COMM_INTERBYTE_TIMEOUT_MS > 0
+    /* Not in comm_feed(): after a long computation the rest of a frame has been waiting there, not missing. */
+    if (frame_parser_busy(&c->parser) && (uint32_t)(now(c) - c->last_byte_ms) > COMM_INTERBYTE_TIMEOUT_MS) {
+        frame_parser_reset(&c->parser);    /* the rest of that frame is never coming */
+        c->stats.interbyte_timeouts++;
+    }
+#endif
+    if (!c->link_up || c->cfg->link_timeout_ms == 0u) return;
     if ((uint32_t)(now(c) - c->last_frame_ms) > c->cfg->link_timeout_ms) set_link(c, false);
 }
 

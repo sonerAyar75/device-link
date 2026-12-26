@@ -78,10 +78,20 @@ static uint8_t on_overrun(void *ctx, const comm_request_t *req, comm_reply_t *re
     return COMM_OK;
 }
 
+#define CMD_SLOW 0x14u
+
+static uint8_t on_slow(void *ctx, const comm_request_t *req, comm_reply_t *rep)
+{
+    (void)req; (void)rep;
+    ((fake_t *)ctx)->ms += COMM_INTERBYTE_TIMEOUT_MS * 2u;   /* a long computation */
+    return COMM_OK;
+}
+
 static const comm_route_t ROUTES[] = {
     { 0x10, on_move, &M },
     { 0x11, on_busy, NULL },
     { 0x12, on_overrun, NULL },
+    { CMD_SLOW, on_slow, &F },
 };
 
 typedef struct {
@@ -396,9 +406,37 @@ static void stalled_partial_frame_is_abandoned(void)
     const size_t n = frame_encode(14, COMM_CMD_PING, NULL, 0, buf, sizeof buf);
     comm_feed(&C, buf, 4);                             /* half a frame … */
     F.ms += COMM_INTERBYTE_TIMEOUT_MS + 1;             /* … then silence */
+    comm_poll(&C);
     comm_feed(&C, buf, n);                             /* a complete frame afterwards */
     one();
     CHECK_EQ(comm_stats(&C)->interbyte_timeouts, 1u);
+}
+
+static void busy_main_loop_does_not_break_a_frame(void)
+{
+    setup();
+    uint8_t buf[FRAME_MAX_SIZE];
+    const size_t n = frame_encode(15, COMM_CMD_PING, NULL, 0, buf, sizeof buf);
+    comm_feed(&C, buf, 4);                             /* the loop reads half a frame … */
+    comm_poll(&C);
+    F.ms += COMM_INTERBYTE_TIMEOUT_MS * 4u;            /* … and computes; the rest waits in the buffer */
+    comm_feed(&C, &buf[4], n - 4u);
+    comm_poll(&C);
+    one();
+    CHECK_EQ(comm_stats(&C)->interbyte_timeouts, 0u);
+}
+
+static void slow_handler_does_not_break_the_next_frame(void)
+{
+    setup();
+    uint8_t buf[2u * FRAME_MAX_SIZE];
+    const size_t first = frame_encode(16, CMD_SLOW, NULL, 0, buf, sizeof buf);
+    const size_t n = first + frame_encode(17, COMM_CMD_PING, NULL, 0, &buf[first], sizeof buf - first);
+    comm_feed(&C, buf, first + 4u);                    /* a slow command and half of the next frame */
+    comm_poll(&C);
+    comm_feed(&C, &buf[first + 4u], n - first - 4u);
+    CHECK_EQ(comm_stats(&C)->rx_frames, 2u);
+    CHECK_EQ(comm_stats(&C)->interbyte_timeouts, 0u);
 }
 
 static void frames_split_across_many_feeds(void)
@@ -550,6 +588,8 @@ int main(void)
     RUN(seq_zero_and_responses_are_ignored);
     RUN(bad_frames_are_dropped_silently);
     RUN(stalled_partial_frame_is_abandoned);
+    RUN(busy_main_loop_does_not_break_a_frame);
+    RUN(slow_handler_does_not_break_the_next_frame);
     RUN(frames_split_across_many_feeds);
     RUN(link_watchdog);
     RUN(clock_wraparound_is_harmless);

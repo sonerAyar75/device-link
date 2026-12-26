@@ -123,7 +123,7 @@ typedef struct {
     const comm_route_t *routes;          /**< routing table */
     size_t n_routes;                     /**< entries in routes */
     frame_parser_t parser;               /**< receive state */
-    uint32_t last_byte_ms;               /**< when bytes last arrived (inter-byte timeout) */
+    uint32_t last_byte_ms;               /**< when bytes were last processed (inter-byte timeout) */
     uint32_t last_frame_ms;              /**< when a valid frame last arrived (watchdog) */
     bool link_up;                        /**< see comm_link_up() */
     bool have_last;                      /**< the reply cache is valid */
@@ -156,7 +156,8 @@ bool comm_init(comm_t *c, const comm_io_t *io, const comm_config_t *cfg, const c
 void comm_feed(comm_t *c, const uint8_t *data, size_t len);
 
 /**
- * Periodic work: the link watchdog. Call in every loop iteration (cheap).
+ * Periodic work: the link watchdog, and giving up a frame whose bytes stop arriving. Call in every loop iteration
+ * (cheap), after comm_feed() has taken all bytes that wait; otherwise bytes that only wait count as missing.
  * @param c  The link.
  */
 void comm_poll(comm_t *c);

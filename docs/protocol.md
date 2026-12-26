@@ -36,7 +36,7 @@ The protocol does not depend on the transport; all it needs is an ordered stream
   Check value: `"123456789"` → `0x29B1`.
 - **Multi-byte numbers:** every number in a payload is **little-endian**. Signed numbers are two's complement.
 - **Resynchronisation:** the receiver searches for `AA 55` and skips noise in between. It silently drops a frame with a wrong CRC or a LEN that is too large, and starts searching again.
-- **Inter-byte timeout:** when more than 50 ms pass between two bytes of a frame, the receiver gives that frame up. The sender must send a frame without interruption.
+- **Inter-byte timeout:** when more than 50 ms pass between two bytes of a frame, the receiver gives that frame up. The time in which the receiver is busy and lets received bytes wait does not count. The sender must send a frame without interruption.
 - **Largest payload:** the PING reply states the largest LEN the device accepts. The host must not exceed it.
 
 ## 3. Roles

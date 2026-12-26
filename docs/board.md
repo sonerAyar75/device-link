@@ -24,7 +24,7 @@ Define them for **every** file of the firmware, C and C++ alike: they set the si
 | Macro | Default | Meaning |
 |---|---|---|
 | `COMM_MAX_PAYLOAD` | 64 | Largest payload, 16 to 250. CMake: `DEVICE_LINK_MAX_PAYLOAD` |
-| `COMM_INTERBYTE_TIMEOUT_MS` | 50 | A frame whose bytes stop coming is given up after this time; 0 = never |
+| `COMM_INTERBYTE_TIMEOUT_MS` | 50 | A frame whose bytes stop coming is given up after this time; 0 = never. Bytes that wait in the receive buffer while the main loop is busy do not count as missing |
 | `UART_RX_BUFFER_SIZE`, `UART_TX_BUFFER_SIZE` | 256, 512 (STM32F4); 128, 128 (AVR) | Powers of two |
 | `RINGBUF_INDEX_T` | `uint16_t` | Must be `uint8_t` on AVR |
 
