@@ -82,7 +82,7 @@ A project stays on the version it has until it takes a newer one:
 ```
 cd external/device-link
 git fetch --tags
-git checkout v1.4.0
+git checkout v1.4.1
 ```
 
 Then run the project's tests and commit the changed submodule.

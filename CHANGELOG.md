@@ -2,11 +2,11 @@
 
 Versions are `MAJOR.MINOR.PATCH`. MAJOR changes when a project has to change its code or when the protocol's own major version changes. The protocol has a version of its own, see section 6 of [the protocol](docs/protocol.md).
 
-## Unreleased
+## 1.4.1
 
 - `c/comm`: a main loop that is busy for more than 50 ms no longer loses a request that was arriving at that moment. `comm_poll()` now gives up a frame whose bytes stop coming, not `comm_feed()`; an adapter calls it after passing on all received bytes, as those of the library do.
 
-The protocol stays 1.1.
+The protocol stays 1.1: PC programs need no update.
 
 ## 1.4.0
 
